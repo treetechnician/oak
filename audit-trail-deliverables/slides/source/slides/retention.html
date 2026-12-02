@@ -1,0 +1,13 @@
+<section id="retention" class="alt">
+<p class="eyebrow">Retention by design</p>
+<h2>Data loss prevention: history is kept, gaps catch up, changes are detectable</h2>
+<table>
+<tr><th>Default behavior</th><th>In this design</th></tr>
+<tr><td class="was">auditd keeps 40 MB of logs, then deletes the oldest</td><td>Logs are never deleted (keep_logs)</td></tr>
+<tr><td class="was">A full disk silently pauses logging while the instrument runs</td><td>Early disk warning; the last-resort action is a QA decision</td></tr>
+<tr><td class="was">Events at boot are dropped before auditd starts</td><td>Larger kernel queue; startup events kept</td></tr>
+<tr><td class="was">Missed days if the PC is off at midnight</td><td>The daily job also runs at every startup and catches up</td></tr>
+<tr><td class="was">No proof the history wasn’t changed</td><td>A daily manifest, plus anchor copies off the system that must match it</td></tr>
+</table>
+<aside>Each row is a default that loses audit data without any error. The prototype’s QC checks confirm each setting is in place, that every archived file is listed in the manifest with the right size, and that the manifest still matches every anchor on the share.</aside>
+</section>
