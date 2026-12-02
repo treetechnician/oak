@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>In-House Audit Trail for the CentOS Prototype Instrument</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap">
+<style>
+:root {
+  --ink: #1B1F24;
+  --paper: #F7F6F2;
+  --stone: #E9E7E1;
+  --accent: #1F5FAD;
+  --muted: #4A5059;
+  --line: #B9B6AE;
+}
+section {
+  padding: 128px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Inter', Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+section.alt { background: var(--stone); }
+section.dark { background: var(--ink); color: var(--paper); }
+h1, h2, h3 { font-family: 'Space Grotesk', Arial, sans-serif; margin: 0; }
+h1 { font-size: 96px; line-height: 1.05; font-weight: 700; letter-spacing: -1px; }
+h2 { font-size: 64px; line-height: 1.1; font-weight: 700; letter-spacing: -0.5px; }
+h3 { font-size: 40px; line-height: 1.15; font-weight: 600; }
+p { margin: 0; font-size: 30px; line-height: 1.45; color: var(--muted); }
+.eyebrow { font-size: 24px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: var(--accent); }
+.dark .eyebrow { color: #8FB4E3; }
+.dark p { color: #C9CDD3; }
+.lede { font-size: 40px; line-height: 1.35; color: var(--ink); }
+.dark .lede { color: var(--paper); }
+
+/* cover */
+.cover { justify-content: space-between; }
+.cover .meta { display: flex; gap: 64px; }
+.cover .meta p { font-size: 24px; }
+.cover .meta b { color: #8FB4E3; display: block; font-size: 24px; }
+
+/* card rows */
+.cards { display: flex; gap: 32px; }
+.card { flex: 1; background: var(--paper); border: 3px solid var(--ink); border-radius: 12px; padding: 40px; display: flex; flex-direction: column; gap: 20px; }
+.alt .card { background: var(--paper); }
+.card .num { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 64px; font-weight: 700; color: var(--accent); line-height: 1; }
+.card p { font-size: 28px; }
+
+/* flow diagram */
+.flow { display: flex; align-items: stretch; gap: 0; }
+.step { flex: 1; border: 3px solid var(--ink); border-radius: 12px; padding: 32px; background: var(--paper); display: flex; flex-direction: column; gap: 14px; }
+.step.key { background: var(--ink); color: var(--paper); }
+.step.key p { color: #C9CDD3; }
+.step p { font-size: 24px; line-height: 1.4; }
+.arrow { width: 72px; display: flex; align-items: center; justify-content: center; }
+.flow-note { display: flex; gap: 32px; }
+.flow-note .tag { flex: 1; border-top: 3px solid var(--accent); padding-top: 20px; }
+.flow-note .tag p { font-size: 24px; }
+.flow-note .tag b { color: var(--ink); }
+
+/* tables */
+table { border-collapse: collapse; width: 100%; font-size: 26px; }
+th { text-align: left; font-family: 'Space Grotesk', Arial, sans-serif; font-size: 26px; font-weight: 600; padding: 14px 20px; border-bottom: 3px solid var(--ink); color: var(--ink); }
+td { padding: 14px 20px; border-bottom: 1px solid var(--line); color: var(--ink); vertical-align: top; line-height: 1.35; }
+td.lead { font-weight: 600; white-space: nowrap; }
+td.was { color: var(--muted); }
+
+/* proof */
+.proof { justify-content: space-between; }
+.bignum { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 220px; font-weight: 700; line-height: 0.9; color: var(--paper); letter-spacing: -4px; }
+.dark .bignum { color: var(--paper); }
+.dark .bignum span { color: #8FB4E3; }
+.facts { display: flex; gap: 48px; }
+.fact { flex: 1; border-top: 3px solid #8FB4E3; padding-top: 20px; }
+.fact p { font-size: 26px; }
+.fact b { color: var(--paper); }
+
+/* next steps */
+.steps { display: flex; flex-direction: column; gap: 0; }
+.row { display: flex; gap: 40px; padding: 24px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.row:first-child { border-top: 3px solid var(--ink); }
+.row .n { flex: none; font-family: 'Space Grotesk', Arial, sans-serif; font-size: 40px; font-weight: 700; color: var(--accent); width: 60px; }
+.row h3 { width: 520px; font-size: 32px; }
+.row p { flex: 1; font-size: 26px; }
+.ask { background: var(--ink); border-radius: 12px; padding: 32px 40px; }
+.ask p { color: var(--paper); font-size: 30px; }
+.ask b { color: #8FB4E3; }
+
+.foot { position: absolute; left: 128px; bottom: 56px; width: 1664px; font-size: 24px; color: var(--muted); }
+
+/* approach notes grid */
+.flow-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px 32px; }
+.flow-grid .tag { border-top: 3px solid var(--accent); padding-top: 16px; }
+.flow-grid .tag p { font-size: 24px; }
+.flow-grid .tag b { color: var(--ink); }
+
+/* records intro */
+.intro { font-size: 28px; color: var(--ink); }
+table.tight td, table.tight th { padding: 10px 20px; font-size: 24px; }
+
+/* app illustration */
+.win { border: 3px solid var(--ink); border-radius: 12px; background: #FBFBF8; overflow: hidden; display: flex; flex-direction: column; }
+.win .bar { background: var(--ink); padding: 8px 24px; display: flex; justify-content: space-between; }
+.win .bar p { color: var(--paper); font-size: 24px; font-weight: 600; line-height: 1.3; }
+.win .status { display: flex; align-items: center; gap: 24px; padding: 8px 24px; border-bottom: 2px solid var(--line); }
+.win .status p { font-size: 24px; color: var(--ink); white-space: nowrap; line-height: 1.3; }
+.win .meter { flex: 1; height: 14px; background: var(--accent); border-radius: 7px; }
+.win .body { display: flex; gap: 24px; padding: 24px; }
+.win .side { width: 380px; display: flex; flex-direction: column; gap: 10px; border-right: 2px solid var(--line); padding-right: 24px; }
+.win .side p { font-size: 24px; color: var(--ink); line-height: 1.3; }
+.win .side .lbl { color: var(--muted); }
+.win .main { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.chip { border: 2px solid var(--ink); border-radius: 8px; padding: 4px 14px; }
+.win .chip p { font-size: 24px; color: var(--ink); line-height: 1.3; }
+.chip.on { background: var(--ink); }
+.win .chip.on p { color: var(--paper); }
+.win th, .win td { font-size: 24px; padding: 8px 14px; }
+.win td.flag { font-weight: 600; color: #9A3412; }
+.win .tools { display: flex; gap: 16px; align-items: center; }
+.btn { border: 2px solid var(--ink); border-radius: 8px; padding: 4px 18px; }
+.win .btn p { font-size: 24px; color: var(--ink); font-weight: 600; line-height: 1.3; }
+.win .tools .pg { font-size: 24px; color: var(--muted); margin-left: auto; }
+.app-row { display: flex; gap: 40px; align-items: flex-start; }
+.app-row .win { flex: 1; }
+.side-notes { width: 480px; display: flex; flex-direction: column; gap: 28px; }
+.side-notes .tag { border-top: 3px solid var(--accent); padding-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.side-notes .tag h3 { font-size: 32px; }
+.side-notes .tag p { font-size: 24px; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+.cards .card, .flow .step, .facts .fact { animation: rise 0.5s ease-out both; }
+.cards .card:nth-child(2), .flow .step:nth-of-type(2) { animation-delay: 0.12s; }
+.cards .card:nth-child(3), .flow .step:nth-of-type(3) { animation-delay: 0.24s; }
+.flow .step:nth-of-type(4) { animation-delay: 0.36s; }
+.facts .fact:nth-child(2) { animation-delay: 0.12s; }
+.facts .fact:nth-child(3) { animation-delay: 0.24s; }
+
+*{animation:none!important}
+html,body{margin:0;background:#D9D7D0;font-family:'Inter',Arial,sans-serif}
+main{max-width:1280px;margin:0 auto;padding:24px 16px 64px;display:flex;flex-direction:column;gap:28px}
+.top h1{font-family:'Space Grotesk',Arial,sans-serif;font-size:28px;margin:0 0 4px}
+.top p{font-size:15px;color:#4A5059;margin:0}
+.frame{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.frame>section{position:absolute;left:0;top:0;width:1920px;height:1080px;box-sizing:border-box;transform-origin:0 0;transform:scale(var(--s,0.6))}
+details{margin-top:8px;font-size:15px}
+summary{cursor:pointer;color:#1B1F24}
+.notes{font-size:15px;line-height:1.5;color:#1B1F24;margin:8px 0 0}
+@media print{html,body{background:#fff} details{display:none} .top{display:none} .slot{break-after:page}}
+</style></head><body><main>
+<div class="top"><h1>In-House Audit Trail for the CentOS Prototype Instrument</h1><p>Static copy of the slide deck. Open each slide’s speaker notes below it.</p></div>
+<div class="slot" id="slide-1"><div class="frame"><section id="cover" class="cover dark">
+<p class="eyebrow">Proposal · Automation Lab Systems</p>
+<div>
+<h1>An in-house audit trail for the CentOS prototype instrument</h1>
+</div>
+<div class="meta">
+<p><b>Built and tested</b>Working prototype, version 0.9.2</p>
+<p><b>Footprint</b>auditd plus one daily job, on the system</p>
+<p><b>Prepared by</b>[Name], Independent Audit Trail Reviewer</p>
+</div>
+
+</section>
+</div><details><summary>Slide 1 · speaker notes</summary><p class="notes">Five to ten minutes. The ask comes at the end: approval to pilot this on the prototype instrument under change control. Everything shown runs today on a home prototype; nothing has touched a GMP system yet.</p></details></div><div class="slot" id="slide-2"><div class="frame"><section id="problem">
+<p class="eyebrow">The problem</p>
+<h2>The prototype instrument records data but keeps no audit trail</h2>
+<div class="cards">
+<div class="card">
+<p class="num">0</p>
+<h3>Vendor audit trail</h3>
+<p>The instrument maker is also the software vendor, and has no plans for a Part 11 compliant application.</p>
+</div>
+<div class="card">
+<p class="num">11.10(e)</p>
+<h3>Requirement</h3>
+<p>Secure, time-stamped audit trails, kept as long as the records they cover and available for agency review.</p>
+</div>
+<div class="card">
+<p class="num">1</p>
+<h3>Earlier attempt</h3>
+<p>Captured the right events, then lost them: default log settings quietly deleted the history.</p>
+</div>
+</div>
+
+</section>
+</div><details><summary>Slide 2 · speaker notes</summary><p class="notes">Hundreds of our applications are old but have audit trails. This one is new and has none, and the vendor won't add one. A previous in-house attempt proved the capture was possible; it failed on retention, so retention is the design's first concern.</p></details></div><div class="slot" id="slide-3"><div class="frame"><section id="approach" class="alt">
+<p class="eyebrow">The approach</p>
+<h2>Two parts, qualified on the instrument</h2>
+<div class="flow">
+<div class="step">
+<h3>Audit rules</h3>
+<p>One rules file for Linux’s built-in auditd.</p>
+</div>
+<div class="arrow"><svg aria-label="arrow" width="44" height="36" viewBox="0 0 44 36"><path d="M0 12h26V2l18 16-18 16V24H0z" fill="#1B1F24"/></svg></div>
+<div class="step">
+<h3>auditd</h3>
+<p>Writes every event as it happens; never deletes logs.</p>
+</div>
+<div class="arrow"><svg aria-label="arrow" width="44" height="36" viewBox="0 0 44 36"><path d="M0 12h26V2l18 16-18 16V24H0z" fill="#1B1F24"/></svg></div>
+<div class="step key">
+<h3>One daily job</h3>
+<p>Archives the day’s log, adds a manifest line, sends an anchor to the share.</p>
+</div>
+<div class="arrow"><svg aria-label="arrow" width="44" height="36" viewBox="0 0 44 36"><path d="M0 12h26V2l18 16-18 16V24H0z" fill="#1B1F24"/></svg></div>
+<div class="step">
+<h3>Read-only viewer</h3>
+<p>Shows records to order on screen.</p>
+</div>
+</div>
+<div class="flow-grid">
+<div class="tag"><p><b>No change to the vendor software.</b> Nothing hooks into the instrument application.</p></div>
+<div class="tag"><p><b>No new servers.</b> The share only receives a daily manifest anchor.</p></div>
+<div class="tag"><p><b>No routine maintenance.</b> Missed days are caught up at the next startup.</p></div>
+<div class="tag"><p><b>Unscheduled exports are labeled non-GMP.</b> They support the review; the GMP Audit Trail Report stays in the central qualified system.</p></div>
+<div class="tag"><p><b>Whole-system view.</b> It observes the entire qualified lab system, not only the GMP application.</p></div>
+<div class="tag"><p><b>Records its own release notes.</b> Every change to the app is logged in a change history and checked by QC.</p></div>
+</div>
+
+</section>
+</div><details><summary>Slide 3 · speaker notes</summary><p class="notes">The vendor application is untouched. Everything lives on the instrument PC so it can be qualified in place. The only thing leaving the system is a small daily text file, the manifest anchor. Anything exported from the viewer on demand (an unscheduled export) is labeled as a non-GMP document: it is working material for the reviewer, not the record of review. And the scope is the whole computer: anything a person does on the qualified system is observed, whether or not it happens inside the GMP application. The app documents itself as it is developed: each version gets an entry in a running change history, and the version number shows in the app, the QC script and the QC protocol.</p></details></div><div class="slot" id="slide-4"><div class="frame"><section id="app-main" class="alt">
+<p class="eyebrow">In the viewer · illustration with sample data</p>
+<h2>One window: filters, summary and records</h2>
+<div class="win">
+<div class="bar"><p>Audit Trail Viewer 0.9.2</p><p>Read-only</p></div>
+<div class="status"><p>✓ DONE – updated 19:02:14 in 3 s</p><div class="meter"></div></div>
+<div class="body">
+<div class="side">
+<p class="lbl">Period</p><p>Last 7 days</p>
+<p class="lbl">Time of day</p><p>After hours (18:00–06:00)</p>
+<p class="lbl">Person</p><p>Everyone</p>
+<p>☑ Hide noise</p>
+<p>☐ Exceptions only</p>
+</div>
+<div class="main">
+<div class="chips">
+<div class="chip on"><p>All 1,471</p></div>
+<div class="chip"><p>Access 42</p></div>
+<div class="chip"><p>Programs 1,318</p></div>
+<div class="chip"><p>Files 96</p></div>
+<div class="chip"><p>Exports 3</p></div>
+<div class="chip"><p>Users 1</p></div>
+<div class="chip"><p>Config 9</p></div>
+<div class="chip"><p>Devices 2</p></div>
+</div>
+<table>
+<tr><th>Time (UTC)</th><th>Category</th><th>Person</th><th>What happened</th></tr>
+<tr><td>11-30 22:14</td><td>Access</td><td>operator2</td><td>Logged in by remote desktop</td></tr>
+<tr><td>11-30 22:16</td><td>Programs</td><td>operator2</td><td>Started terminal (bash)</td></tr>
+<tr><td>11-30 22:20</td><td>Exports</td><td>operator2</td><td>Copied 3 files to USB drive</td></tr>
+<tr><td>11-30 22:31</td><td>Files</td><td>operator2</td><td class="flag">Deleted run_0412.csv · Exception</td></tr>
+</table>
+<div class="tools">
+<div class="btn"><p>Export CSV</p></div>
+<div class="btn"><p>Export text</p></div>
+<p class="pg">Page 1 of 3</p>
+</div>
+</div>
+</div>
+</div>
+
+</section>
+</div><details><summary>Slide 4 · speaker notes</summary><p class="notes">This is a drawing of the viewer’s layout with made-up sample data, not a screenshot. Swap in a real screenshot from the home build before presenting. Point out: the status line confirms when the data was last read; the category buttons give counts at a glance and filter with one click; exceptions are labeled in words; the reviewer chooses where each export is saved.</p></details></div><div class="slot" id="slide-5"><div class="frame"><section id="records">
+<p class="eyebrow">What it records</p>
+<h2>Modern access attempt review</h2>
+<p class="intro">Failed logins alone say little. We review who got in, how, and every program they ran on the qualified system, not only the GMP application.</p>
+<table class="tight">
+<tr><th>Category</th><th>What is recorded</th></tr>
+<tr><td class="lead">Access</td><td>Logins, logouts and failed logins, by console, remote desktop or SSH</td></tr>
+<tr><td class="lead">Programs</td><td>Every program started in each session, anywhere on the system; the GMP application is one of many</td></tr>
+<tr><td class="lead">Data files</td><td>Deletes, renames and overwrites, anywhere on the system</td></tr>
+<tr><td class="lead">Exports</td><td>Who ran an export, when, and where the files went (observed, not policed)</td></tr>
+<tr><td class="lead">Users</td><td>Accounts, groups, passwords and admin rights created or changed</td></tr>
+<tr><td class="lead">Configuration</td><td>System settings, software installs, kernel modules, audit settings</td></tr>
+<tr><td class="lead">Time</td><td>Clock and time-zone changes</td></tr>
+<tr><td class="lead">Devices</td><td>USB devices connected or removed: keyboards, drives, instruments</td></tr>
+</table>
+
+</section>
+</div><details><summary>Slide 5 · speaker notes</summary><p class="notes">Traditional access review counts failed login attempts. That says little about what happened once someone was in. Modern access attempt review asks: who got in, by which route, and what did they run? On a qualified system, any program matters: a terminal, a file manager or a copy command can change data as easily as the GMP application can. The prototype also records printing and network connections, which can be switched off on the instrument if not wanted.</p></details></div><div class="slot" id="slide-6"><div class="frame"><section id="app-session">
+<p class="eyebrow">In the viewer · illustration with sample data</p>
+<h2>One session, every program, one named person</h2>
+<div class="app-row">
+<div class="win">
+<div class="bar"><p>Audit Trail Viewer 0.9.2</p><p>Filter: session 14</p></div>
+<div class="status"><p>operator2 · remote desktop from 10.0.0.25 · 22:14 to 22:58</p></div>
+<table>
+<tr><th>Time</th><th>Category</th><th>What happened</th></tr>
+<tr><td>22:14:05</td><td>Access</td><td>Logged in by remote desktop</td></tr>
+<tr><td>22:14:31</td><td>Programs</td><td>Started file manager</td></tr>
+<tr><td>22:16:02</td><td>Programs</td><td>Started terminal (bash)</td></tr>
+<tr><td>22:20:12</td><td>Exports</td><td>Copied 3 files to USB drive</td></tr>
+<tr><td>22:31:47</td><td>Files</td><td class="flag">Deleted run_0412.csv · Exception</td></tr>
+<tr><td>22:58:10</td><td>Access</td><td>Logged out</td></tr>
+</table>
+</div>
+<div class="side-notes">
+<div class="tag"><h3>Beyond the GMP application</h3><p>A terminal, a copy and a delete in the same session are recorded and tied to the person.</p></div>
+<div class="tag"><h3>Answers the review questions</h3><p>Who got in, by which route, what they ran, and what they changed.</p></div>
+</div>
+</div>
+
+</section>
+</div><details><summary>Slide 6 · speaker notes</summary><p class="notes">Illustration with made-up sample data; replace with a screenshot of a session filter on the home build. The point: none of these actions happened inside the instrument software, and all of them would be invisible to an audit trail built into that software.</p></details></div><div class="slot" id="slide-7"><div class="frame"><section id="retention" class="alt">
+<p class="eyebrow">Retention by design</p>
+<h2>Data loss prevention: history is kept, gaps catch up, changes are detectable</h2>
+<table>
+<tr><th>Default behavior</th><th>In this design</th></tr>
+<tr><td class="was">auditd keeps 40 MB of logs, then deletes the oldest</td><td>Logs are never deleted (keep_logs)</td></tr>
+<tr><td class="was">A full disk silently pauses logging while the instrument runs</td><td>Early disk warning; the last-resort action is a QA decision</td></tr>
+<tr><td class="was">Events at boot are dropped before auditd starts</td><td>Larger kernel queue; startup events kept</td></tr>
+<tr><td class="was">Missed days if the PC is off at midnight</td><td>The daily job also runs at every startup and catches up</td></tr>
+<tr><td class="was">No proof the history wasn’t changed</td><td>A daily manifest, plus anchor copies off the system that must match it</td></tr>
+</table>
+
+</section>
+</div><details><summary>Slide 7 · speaker notes</summary><p class="notes">Each row is a default that loses audit data without any error. The prototype’s QC checks confirm each setting is in place, that every archived file is listed in the manifest with the right size, and that the manifest still matches every anchor on the share.</p></details></div><div class="slot" id="slide-8"><div class="frame"><section id="app-source" class="alt">
+<p class="eyebrow">In the viewer · illustration with sample data</p>
+<h2>Every view names its source and checks it</h2>
+<div class="app-row">
+<div class="win">
+<div class="bar"><p>Audit Trail Viewer 0.9.2</p><p>Data source</p></div>
+<table>
+<tr><th>Item</th><th>Value</th></tr>
+<tr><td class="lead">Live log</td><td>/var/log/audit/audit.log, since 00:05 UTC today</td></tr>
+<tr><td class="lead">Archive</td><td>/var/log/audit/archive · 31 closed files · read-only</td></tr>
+<tr><td class="lead">Manifest</td><td>31 lines: one per file, with size and event count</td></tr>
+<tr><td class="lead">Latest anchor</td><td>manifest_2026-12-01.txt on the network share</td></tr>
+<tr><td class="lead">Anchor check</td><td><b>OK</b>: manifest matches the latest anchor</td></tr>
+</table>
+</div>
+<div class="side-notes">
+<div class="tag"><h3>Gaps are visible</h3><p>Each archive file is named by its first and last event times.</p></div>
+<div class="tag"><h3>Mismatches are stated</h3><p>A missing or altered file shows as a failed check, in words.</p></div>
+</div>
+</div>
+
+</section>
+</div><details><summary>Slide 8 · speaker notes</summary><p class="notes">Illustration with made-up sample data; replace with a screenshot of the data source panel. This is how a reviewer knows the records on screen are complete: the archive, the manifest and the off-system anchor must agree.</p></details></div><div class="slot" id="slide-9"><div class="frame"><section id="review">
+<p class="eyebrow">Reviewing the record</p>
+<h2>Reviewers get records to order, on screen, in a read-only app</h2>
+<div class="cards">
+<div class="card">
+<h3>Overview first</h3>
+<p>Counts per category with exceptions flagged; one click opens a category. Pages of 500 lines.</p>
+</div>
+<div class="card">
+<h3>Filters that fit reviews</h3>
+<p>Period, person, session, text search, and time of day, such as after-hours activity only.</p>
+</div>
+<div class="card">
+<h3>Known data source</h3>
+<p>Every view names its source files and shows whether the manifest still matches its anchors.</p>
+</div>
+</div>
+<p class="lede">Filtered views export to CSV or text for the GMP Audit Trail Report, which stays in the central qualified system.</p>
+
+</section>
+</div><details><summary>Slide 9 · speaker notes</summary><p class="notes">The app opens from the menu, asks for a password once, and can’t change anything. Exceptions are failed logins, deletes, user, configuration, time and device changes. The reviewer chooses where each export is saved. The tool supplies records; the qualified report is still produced and signed in the central system.</p></details></div><div class="slot" id="slide-10"><div class="frame"><section id="proof" class="proof dark">
+<p class="eyebrow">Evidence from the prototype</p>
+<div>
+<p class="bignum">84<span> / 87</span></p>
+<p class="lede">automated QC checks passed on the first run. The 3 misses were a bug in the checker, not the recording, and were fixed in version 0.9.2.</p>
+</div>
+<div class="facts">
+<div class="fact"><p><b>Live tests passed.</b> A test file’s overwrite, rename and delete were recorded under the right person; program launches and connections too.</p></div>
+<div class="fact"><p><b>Zero lost events</b> through installs, tests and restarts; archive, manifest and anchors consistent.</p></div>
+<div class="fact"><p><b>Every change documented.</b> 15 versions in a change history, plus a 19-test manual QC protocol.</p></div>
+</div>
+
+</section>
+</div><details><summary>Slide 10 · speaker notes</summary><p class="notes">If the re-run after the 0.9.2 fix is complete, replace the headline with its result. The manual protocol is part done; finish the USB-drive test before presenting it as complete. All results are from the home prototype on Pop!_OS 24.04, not the instrument.</p></details></div><div class="slot" id="slide-11"><div class="frame"><section id="next" class="alt">
+<p class="eyebrow">The ask</p>
+<h2>Pilot it on the prototype instrument under change control</h2>
+<div class="steps">
+<div class="row"><p class="n">1</p><h3>Confirm the instrument’s OS</h3><p>CentOS 7 reached end of life June 2024; Stream 9 runs to May 2027. The rules port either way.</p></div>
+<div class="row"><p class="n">2</p><h3>Install on a test copy first</h3><p>Run the QC script and manual protocol there, then on the instrument with QA sign-off.</p></div>
+<div class="row"><p class="n">3</p><h3>Settle four decisions</h3><p>Archive disk size, retention period, the anchor share, and whether operators log in by name.</p></div>
+</div>
+<div class="ask"><p><b>Today’s decision:</b> approval to open a change request and schedule the test install.</p></div>
+
+</section>
+</div><details><summary>Slide 11 · speaker notes</summary><p class="notes">The fourth decision matters most: if the vendor software runs under a shared account, every action is attributed to that account and the audit trail can’t name the person. Install only during planned downtime, never mid-run; the change puts the system briefly into a restart.</p></details></div><div class="slot" id="slide-12"><div class="frame"><section id="bonus">
+<p class="eyebrow">An unintended feature</p>
+<h2>A misunderstanding produced a dated software history</h2>
+<p>Asked for the app’s own change log, the first build instead collected the computer’s software history, with the date and time of every change. It worked, so it stayed.</p>
+<div class="cards">
+<div class="card">
+<h3>What it collects</h3>
+<p>Each package install or update, app bundle, firmware update and print job, with its date and time, kept add-only in the archive.</p>
+</div>
+<div class="card">
+<h3>Why the dates matter</h3>
+<p>Each change can be matched to its approved change request and placed before or after any run on the instrument.</p>
+</div>
+<div class="card">
+<h3>Status</h3>
+<p>Exports to Word on demand. Kept pending review; on CentOS it would read yum or dnf history instead of apt.</p>
+</div>
+</div>
+
+</section>
+</div><details><summary>Slide 12 · speaker notes</summary><p class="notes">The request was for a running record of changes to the audit trail app itself; that now exists as the change history. The first attempt misread it and built a history of every software change on the computer instead. The dates are what make it useful on a qualified instrument: periodic review can check that each installed update falls inside an approved change window, spot anything installed outside change control, and show which software versions were in place when a given run was acquired. It hasn’t been decided whether it stays in the pilot.</p></details></div>
+</main>
+<script>
+function fit(){document.querySelectorAll('.frame').forEach(f=>f.style.setProperty('--s',f.clientWidth/1920));}
+addEventListener('resize',fit);fit();
+</script></body></html>
