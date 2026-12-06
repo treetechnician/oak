@@ -2,13 +2,33 @@
 
 *Philip Thompson · December 2026*
 
-A lab instrument running CentOS had no Part 11 audit trail: its vendor software doesn’t provide one, and an earlier in-house attempt captured the right events, then lost them to default log settings. This project closes that gap with the operating system’s own audit records, one daily archive job, and a read-only viewer for reviewers, without changing the vendor software or adding servers. It was designed, built, tested and documented on Linux, then deployed on Windows to show the design carries across platforms.
+**FDA 21 CFR Part 11 audit trails, built in-house where the vendor provided none, and tested by trying to break them.**
 
-A **next generation** of four programs followed, prototyped at home on a stand-in (see [below](#the-next-generation-home-prototype)).
+📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [5-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
 
-**In a hurry?** 📄 [One-page summary (PDF, US Letter)](overview/one-page-summary.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🕒 [How it was built, day by day](overview/timeline.png) · 📊 [Slide deck](slides/slide-deck.pdf)
+## The 30-second version
 
-## At a glance
+- **The problem.** An audit trail is the lasting record of who did what to regulated data, and when. A CentOS-based lab instrument kept none: its vendor provides no audit trail, and an earlier in-house attempt lost its records to default log settings.
+- **The foundation.** The operating system's own audit records, a daily archive that is never deleted, a manifest with copies kept elsewhere, and a read-only viewer for reviewers. No vendor software changed, no new servers. Built on Linux, then rebuilt for Windows in a day.
+- **The next generation.** Four programs prototyped at home, with a video game standing in for a lab application: one event ID standard, Part 11-style access control with electronic signatures, a data trail of decisions and saved files, and AI-drafted review summaries checked by code.
+- **The proof.** Each program was tested by deliberately doing the wrong thing, then checking that the trail caught it. Every decision, test and failure was logged as it happened.
+
+## Tested by trying to break it
+
+| | |
+| --- | --- |
+| **58 / 58** | development checks passed, including attempts to edit the trail and to erase protected data |
+| **5 ×** | wrong passwords at the access gate: account locked, and the same five failures appear in two separately built trails |
+| **10:30:34** | the second a save believed untouched was erased, found from the data trail with every version kept; save protection now blocks it |
+| **177,317** | the AI's count; the true count was 177,316, and the code's number check failed the draft |
+
+| A request approved by electronic signature | Recorded with a unique event ID | An erasure found, to the second |
+| --- | --- | --- |
+| ![Electronic signature](screenshots/next-generation/05-electronic-signature.png) | ![Recorded with event ID](screenshots/next-generation/06-recorded-with-event-id.png) | ![Data trail erasure](screenshots/next-generation/11-data-trail-erasure-found.png) |
+
+📸 **[All 19 screenshots of the next generation, in the order things happened](screenshots/next-generation/README.md)**, including the lockout seen by two trails, decisions in the game's own words, the AI drafts and the [printable review report](screenshots/next-generation/review-report-2026-12-06.pdf).
+
+## Part 1: the foundation, for the work instrument
 
 | | |
 | --- | --- |
@@ -19,8 +39,6 @@ A **next generation** of four programs followed, prototyped at home on a stand-i
 | **Record keeping** | 16 versions logged in a running change history, each with what was asked for, what changed, and how it was checked |
 | **Timeline** | 30 November to 2 December 2026 (foundation) · 5 to 6 December 2026 (next generation) |
 
-## What it accomplishes
-
 - **Fixes the failure that sank the last attempt.** Each default that silently deleted audit history is changed once, at install. Logs are never deleted, missed days catch up at the next startup, and a filling disk raises an early warning well before logging could pause.
 - **Makes the history checkable.** Every archived day gets a manifest line (size, event count, first and last event), and a dated copy of the manifest goes off the system. A rewritten manifest no longer matches its anchors, and the viewer checks this every time it opens.
 - **Reviews access the modern way.** Not just failed logins: who got in, by which route, and every program they ran on the qualified system, not only the GMP application. Data-file deletes and overwrites, exports, USB devices, user accounts, configuration and clock changes are recorded too.
@@ -28,9 +46,15 @@ A **next generation** of four programs followed, prototyped at home on a stand-i
 - **Stays qualifiable.** Two parts, installed and qualified on the instrument itself, with no routine maintenance. A contemporaneous change history, automated and manual QC, and a printable source listing support qualification.
 - **Carries across platforms.** The same design was rebuilt for Windows 11 Home in one day. It installed and checked itself: 52 of 53 checks passed, and events from the one failed test (USB writes) were in fact recorded, as the viewer shows.
 
-## The next generation (home prototype)
+| The viewer: one person, access only | An export labeled "not a GMP record" | The same design on Windows 11 Home |
+| --- | --- | --- |
+| ![Custom date range](screenshots/4%20Custom%20date%20range%20%28cropped%29.png) | ![Export as text](screenshots/5%20Unscheduled%20audit%20trail%20export%20as%20text.png) | ![Windows viewer](screenshots/8%20Windows%20Successful.png) |
 
-Built on a home Pop!_OS PC to show what could come next. A PC video game (*Star Trek: Voyager - Across the Unknown*) plays the part of a lab application, and its save files play the part of regulated data: safe to break, real enough to test. Home and test data only; nothing here touches the work instrument. Each folder keeps a `DECISIONS.md`, a contemporaneous record of every decision, test and failure.
+📸 **[All 9 screenshots of the foundation](screenshots/README.md)**, including the installer checking itself and the unintended feature: a software history report.
+
+## Part 2: the next generation, prototyped at home
+
+Built on a home Pop!_OS PC to show what could come next. A video game (*Star Trek: Voyager - Across the Unknown*) plays the part of a lab application, and its save files play the part of regulated data: safe to break, real enough to test. Home and test data only. Each program keeps a `DECISIONS.md`, a contemporaneous record of every decision, test and failure.
 
 ![How the next generation fits together](overview/architecture.png)
 
@@ -41,90 +65,25 @@ Built on a home Pop!_OS PC to show what could come next. A PC video game (*Star 
 | 🎮 **[Game Input Trail](game-trail/README.md)** | 0.2.2 | Records the decisions made inside the application, in its own words, through a listen-only UE4SS mod, plus every save file created, overwritten or deleted, with SHA-256 fingerprints and every version kept. [Decisions](game-trail/DECISIONS.md) | Two recorded play sessions, cross-checked against the other trails |
 | 🤖 **[AI Review Summarizer](ai-review-summarizer/README.md)** | A0.2.2 | Drafts a reviewer's daily summary from a viewer export. Code computes the facts; a local model (Ollama, localhost only) only words them; every statement must cite event IDs, checked automatically. Every draft is labeled “AI-generated draft. Not a GMP record.” | 33 automated tests; a real miscount caught by the check |
 
-### Tested by trying to break it
+## How it was built
 
-- **Lockout:** five wrong passwords at the access gate locked the account, and the lockout appears in two separately built trails (the access trail and the Linux audit trail).
-- **Erasure found:** a save believed untouched was traced, from the data trail, to an erasure at 10:30:34 with every version kept. Save protection now blocks that.
-- **AI miscount caught:** the model wrote 177,317 where the true count was 177,316; the code's number check failed the draft.
-
-Open items are stated in each program's README.
-
-### See it working
-
-| A request approved by electronic signature | Recorded with a unique event ID | An erasure found, to the second |
-| --- | --- | --- |
-| ![Electronic signature](screenshots/next-generation/05-electronic-signature.png) | ![Recorded with event ID](screenshots/next-generation/06-recorded-with-event-id.png) | ![Data trail erasure](screenshots/next-generation/11-data-trail-erasure-found.png) |
-
-📸 **[All 19 screenshots, in the order things happened](screenshots/next-generation/README.md)**: the gate, the request, the signature, the lockout test seen by two trails, the erasure that led to save protection, decisions in the game's own words, the AI drafts, and the printable review report.
+![How it was built: one week, recorded as it happened](overview/timeline.png)
 
 ## Documents
 
-- 📄 **[Design plan](design-plan/design-plan.md)**: architecture diagram, what is recorded, the daily archive, manifest and anchors, and data loss prevention
-- 📊 **[Slide deck (PDF)](slides/slide-deck.pdf)**: a 5-slide summary of the whole project, foundation and next generation ([original 12-slide proposal, archived](slides/archive/slide-deck-12-slide-proposal-2026-12-01.pdf))
-- 📝 **[Change history (PDF)](change-history/change-history.pdf)**: every version, what was asked for, what changed, and how it was checked
+- 📄 **[One-page summary (PDF, US Letter)](overview/one-page-summary.pdf)**: the whole project on one printable page
+- 📊 **[Slide deck (PDF)](slides/slide-deck.pdf)**: a 5-slide summary of the whole project ([original 12-slide proposal, archived](slides/archive/slide-deck-12-slide-proposal-2026-12-01.pdf))
+- 📐 **[Design plan](design-plan/design-plan.md)**: the foundation's architecture, what is recorded, the daily archive, manifest and anchors, and data loss prevention
+- 📝 **[Change history (PDF)](change-history/change-history.pdf)**: every version of the foundation, what was asked for, what changed, and how it was checked
 - 🧾 **[Source listing, version 0.9.2 (PDF)](source-listing/source-listing-0.9.2.pdf)**: the complete Linux program, printed verbatim with line numbers for qualification review
+- 🗂️ **Decision logs**: [Game Access Control](game-access/DECISIONS.md) · [Game Input Trail](game-trail/DECISIONS.md)
 
-## Known limitations
+## Stated plainly
 
-Stated plainly, so the results above can be read at their true weight:
+This is a home prototype built to show what could be. Nothing here touches the qualified work instrument without change control, a revalidation assessment and documented testing. Known limitations, so the results above can be read at their true weight:
 
 - **Linux, USB writes:** in one test, a file copied to a USB drive did not appear under Exports. The likely cause is that drives mounted after the rules load aren’t watched; diagnosis is pending.
 - **Both platforms:** actions carried out by a system service rather than a person (for example, formatting a drive through the Disks app) are recorded without a person’s name, or not at all.
 - **Windows:** the USB live test reports a failure even though the events are recorded; the test checks too soon. The Windows edition is a one-off prototype and won’t be upgraded.
 - **Linux, CSV export:** header lines above the records aren’t quoted, so spreadsheets split them at commas. The records themselves are unaffected. Fixed in the Windows edition.
-
-## Screenshots
-
-### 1. Linux: in the app launcher
-
-![Linux: in the app launcher](screenshots/1%20App%20launcher.png)
-
-The viewer installs as an ordinary desktop app, with its version number in the name.
-
-### 2. Linux: opening the viewer
-
-![Linux: opening the viewer](screenshots/2%20Logon%20Access%20%28cropped%29.png)
-
-The viewer asks for an administrator password once before it reads the audit records. The status line at the top shows it working.
-
-### 3. Linux: reading the logs
-
-![Linux: reading the logs](screenshots/3%20Loading%20%28cropped%29.png)
-
-While it reads and filters the logs, the status line counts the seconds and the progress bar moves. Nothing can be changed while it works.
-
-### 4. Linux: custom date range, one person, access only
-
-![Linux: custom date range, one person, access only](screenshots/4%20Custom%20date%20range%20%28cropped%29.png)
-
-A custom period, filtered to the access category and one person. The data source panel lists the archive files the view came from and confirms the manifest matches the latest anchor.
-
-### 5. Linux: unscheduled export as text
-
-![Linux: unscheduled export as text](screenshots/5%20Unscheduled%20audit%20trail%20export%20as%20text.png)
-
-The header labels the export “not a GMP record” and lists the viewer version, the period, the filters used and the manifest line of every log file the records came from.
-
-### 6. Linux: unscheduled export as CSV
-
-![Linux: unscheduled export as CSV](screenshots/6%20Unshceduled%20audit%20trail%20export%20as%20csv.png)
-
-The same export as CSV, opened in a spreadsheet, carrying the same non-GMP label and source list above the records.
-
-### 7. Windows: the installer checking itself
-
-![Windows: the installer checking itself](screenshots/7%20Windows%20installer%20error%20check.png)
-
-The Windows installer ends by checking its own work and running live tests: it starts a program, writes and deletes a test file, and writes to a USB drive, then looks for each event. 52 of 53 passed. The one failure, the USB test, most likely looked too soon: the viewer shows removable-drive events recorded that day.
-
-### 8. Windows: the viewer running on Windows 11 Home
-
-![Windows: the viewer running on Windows 11 Home](screenshots/8%20Windows%20Successful.png)
-
-The same design on Windows: the data source box confirms the manifest matches the latest anchor and carries the prototype disclaimer, category counts run across the top, and every program started is listed with its command line.
-
-### 9. Linux: system software history report
-
-![Linux: system software history report](screenshots/9%20Front%20page%20of%20system%20software%20history%20report.png)
-
-The unintended feature: a dated history of every package, app and firmware change on the computer, exported to Word. The footer marks it “Not a GMP record.”
+- **Next generation:** open items are listed in each program's README, for example some in-game choices that record no option, and AI drafts that can leave out why an item needs review.
