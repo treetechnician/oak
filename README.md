@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | ![Electronic signature](screenshots/next-generation/05-electronic-signature.png) | ![Recorded with event ID](screenshots/next-generation/06-recorded-with-event-id.png) | ![Data trail erasure](screenshots/next-generation/11-data-trail-erasure-found.png) |
 
-📸 **[All 19 screenshots of the next generation, in the order things happened](screenshots/next-generation/README.md)**, including the lockout seen by two trails, decisions in the game's own words, the AI drafts and the [printable review report](screenshots/next-generation/review-report-2026-12-06.pdf).
+📸 **[All 21 screenshots of the next generation, in the order things happened](screenshots/next-generation/README.md)**, including the lockout seen by two trails, decisions in the game's own words, the AI drafts and the [printable review report](screenshots/next-generation/review-report-2026-12-06.pdf).
 
 ## Part 1: the foundation, for the work instrument
 

@@ -2,7 +2,7 @@
 
 [← Back to the front page](../../README.md)
 
-Captured on the home Pop!_OS PC on 6 December 2026, in the order things happened. The stand-in application is the video game *Star Trek: Voyager - Across the Unknown*; its save files stand in for regulated data. The versions shown are those installed at the time: Game Access Control 0.1.0 and Game Input Trail 0.2.0 for 1 to 12, and 0.2.1 for 13 to 19, captured later the same day. Each image is cropped to the window that matters, and passwords being typed are hidden.
+Captured on the home Pop!_OS PC on 6 December 2026, in the order things happened. The stand-in application is the video game *Star Trek: Voyager - Across the Unknown*; its save files stand in for regulated data. The versions shown are those installed at the time: Game Access Control 0.1.0 and Game Input Trail 0.2.0 for 1 to 12, 0.2.1 for 13 to 19, and Game Access Control 0.3.0 for 20 and 21, captured later the same day. Each image is cropped to the window that matters, and passwords being typed are hidden.
 
 ## Access: request, approval, signature
 
@@ -127,3 +127,17 @@ Every draft opens with its label, the input file and its SHA-256, the model and 
 ![Review report, signature page](19-review-report-signature-page.png)
 
 **Save review report** produces a US Letter report of the trail shown: when it was generated, the filter, the range of event IDs, the integrity result, every event, and lines for the reviewer's name, date and signature. **[The full report (PDF, 4 pages)](review-report-2026-12-06.pdf)**. In this published copy the Steam account number is removed from 6 save-folder paths.
+
+## Remote administration from a Windows laptop (0.3.0)
+
+### 20. A signed change, made from the laptop
+
+![Signed change made remotely](20-remote-signed-change.png)
+
+The Windows version of the admin tool, connected to the PC over SSH ("remotely over SSH to 192.168.0.103"). Revoking access still needs a reason, the administrator's password and a stated meaning; the PC records it as POPOS1-GAC-01-000000000070.
+
+### 21. The PC knows where it came from
+
+![Remote events in the access trail](21-remote-in-access-trail.png)
+
+The PC's access trail records the sign-in and the signed change as "remote over SSH from 192.168.0.100", the laptop's address. The PC decides that itself, from the SSH connection, not from anything the laptop sends. The trail still verifies: 70 events, chain, sequence and anchors intact.
