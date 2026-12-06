@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gac-daemon - Game Access Control 0.2.1 (root service).
+"""gac-daemon - Game Access Control 0.3.0 (root service).
 
 Part 11-style access control for launching one game, with an audit trail that follows the project's
 Event ID Standard 1.0 (event IDs, gapless sequence, SHA-256 hash chain, anchors).
@@ -19,6 +19,11 @@ when the game closes. Erasing or overwriting any other campaign slot needs a req
 which releases that slot until the game next closes. Erasure of the checked-out slot itself is detected and
 recorded (it can't be told apart from normal saving while it happens). A new campaign started in an empty slot
 without a checkout is allowed; if it is erased in the same session that is allowed too, and recorded (0.2.1).
+
+Remote administration (0.3.0): an administrator on another computer on the home network connects over SSH with a
+key that can run only gac-relay, which passes requests to this socket. The daemon recognizes such callers itself
+(from the relay's process and its SSH connection, never from anything the caller sends), allows them administrator
+commands only, binds their sign-in to that origin, and records the origin with every sign-in and signed change.
 
   sudo gac-daemon --verify      check the hash chain, sequence and anchors, then exit
 """
@@ -43,7 +48,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 CONF = "/etc/game-access.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "request_id", "reason", "signer", "signer_name", "meaning", "detail"]
@@ -61,6 +66,38 @@ MEANINGS = {
     "release": "Approved: release campaign save slot for erase or overwrite",
 }
 TOKEN_IDLE_S = 15 * 60
+RELAY = "/usr/local/bin/gac-relay"
+REMOTE_COMMANDS = {"admin_login", "admin_logout", "admin_overview", "admin_trail", "admin_verify", "admin_change"}
+
+
+def caller_origin(pid, proc="/proc"):
+    """'local', or 'remote over SSH from <address>' when the caller is gac-relay started by sshd.
+
+    Decided from the kernel's view of the calling process (pid from SO_PEERCRED): its command line must be the
+    relay, and an ancestor must be sshd. The address comes from the relay's SSH_CONNECTION, set by sshd."""
+    try:
+        with open(f"{proc}/{pid}/cmdline", "rb") as fh:
+            argv = [a.decode(errors="replace") for a in fh.read().split(b"\0") if a]
+        if RELAY not in argv[:2]:
+            return "local"
+        with open(f"{proc}/{pid}/environ", "rb") as fh:
+            env = dict(e.decode(errors="replace").split("=", 1) for e in fh.read().split(b"\0") if b"=" in e)
+        p, seen_sshd = pid, False
+        for _ in range(8):
+            with open(f"{proc}/{p}/stat") as fh:
+                p = int(fh.read().rsplit(")", 1)[1].split()[1])
+            if p <= 1:
+                break
+            with open(f"{proc}/{p}/comm") as fh:
+                if fh.read().strip().startswith("sshd"):
+                    seen_sshd = True
+                    break
+        conn = env.get("SSH_CONNECTION", "").split()
+        if not seen_sshd or not conn:
+            return "local"
+        return f"remote over SSH from {conn[0]}"
+    except (OSError, ValueError, IndexError):
+        return "local"
 
 
 # ------------------------------------------------------------------ configuration
@@ -483,8 +520,10 @@ class Service:
         left = self.fail(user, context)
         return ("locked", self.locked(user)) if left == 0 else ("wrong", left)
 
-    def token_admin(self, token):
+    def token_admin(self, token, origin="local"):
         t = self.tokens.get(token)
+        if t and t.get("origin", "local") != origin:      # a sign-in is valid only from where it was made
+            return None
         if not t or time.time() - t["last"] > TOKEN_IDLE_S:
             self.tokens.pop(token, None)
             return None
@@ -501,9 +540,14 @@ class Service:
         return sorted(out)
 
     # -- requests
-    def handle(self, req, uid):
+    def handle(self, req, uid, origin="local"):
         user = pwd.getpwuid(uid).pw_name
         cmd = req.get("cmd")
+        remote = origin != "local"
+        if remote and cmd not in REMOTE_COMMANDS:
+            self.W(user, "remote request refused", "access service", "denied",
+                   detail=f"'{cmd}' is not allowed {origin}; only administrator commands are")
+            return {"result": "denied", "message": "Only administrator commands are allowed remotely."}
         if cmd == "launch":
             res, info = self.password_ok(user, req.get("password", ""), "game start")
             if res == "locked":
@@ -579,22 +623,26 @@ class Service:
             admin = req.get("admin", "")
             if admin not in members(self.cfg["ADMINS_GROUP"]):
                 self.W(admin or "(blank)", "admin sign-in refused", "access admin tool", "denied",
-                       detail=f"not a member of {self.cfg['ADMINS_GROUP']}; tool run by {user}")
+                       detail=f"not a member of {self.cfg['ADMINS_GROUP']}; tool run by {user}"
+                              + (f"; {origin}" if remote else ""))
                 return {"result": "denied", "message": "That account is not an administrator."}
             res, info = self.password_ok(admin, req.get("password", ""), "admin sign-in")
             if res != "ok":
                 return {"result": res, "left": info if res == "wrong" else 0,
                         "until": dt.datetime.fromtimestamp(info).strftime("%H:%M") if res == "locked" else ""}
             token = secrets.token_hex(16)
-            self.tokens[token] = {"admin": admin, "caller": user, "last": time.time()}
-            self.W(admin, "admin signed in", "access admin tool", "success", detail=f"tool run in the session of {user}")
+            self.tokens[token] = {"admin": admin, "caller": user, "origin": origin, "last": time.time()}
+            self.W(admin, "admin signed in", "access admin tool", "success",
+                   detail=f"tool run in the session of {user}" + (f"; {origin}" if remote else ""))
             return {"result": "ok", "token": token, "name": full_name(admin)}
         if cmd == "admin_logout":
-            t = self.tokens.pop(req.get("token", ""), None)
-            if t:
-                self.W(t["admin"], "admin signed out", "access admin tool", "success")
+            t = self.tokens.get(req.get("token", ""))
+            if t and t.get("origin", "local") == origin:
+                self.tokens.pop(req["token"], None)
+                self.W(t["admin"], "admin signed out", "access admin tool", "success",
+                       detail=origin if remote else "")
             return {"result": "ok"}
-        admin = self.token_admin(req.get("token", ""))
+        admin = self.token_admin(req.get("token", ""), origin)
         if not admin:
             return {"result": "expired", "message": "Signed out (15 minutes without activity). Sign in again."}
         if cmd == "admin_overview":
@@ -613,10 +661,10 @@ class Service:
                    detail=f"{n} events checked; " + ("chain, sequence and anchors intact" if ok else f"{len(findings)} finding(s): {findings[0]}"))
             return {"result": "ok", "ok": ok, "findings": findings, "count": n}
         if cmd == "admin_change":
-            return self.change(admin, req)
+            return self.change(admin, req, origin)
         return {"result": "error", "message": f"unknown command {cmd}"}
 
-    def change(self, admin, req):
+    def change(self, admin, req, origin="local"):
         action, target = req.get("action"), req.get("target", "")
         reason, rid = (req.get("reason") or "").strip(), req.get("request_id", "")
         if action not in MEANINGS or action not in DONE:      # every lookup checked before anything is changed
@@ -677,6 +725,8 @@ class Service:
         after = self.status_of(target)
         detail = (f"slot {slot} unlocked until the game next closes" if action == "release" else
                   f"access status {before} -> {after}")
+        if origin != "local":
+            detail += f"; made {origin}"
         row = self.W(admin, DONE[action], f"slot {slot} ({target})" if slot else target, "success",
                      request_id=rid, reason=reason, signer=admin, signer_name=full_name(admin), meaning=MEANINGS[action],
                      detail=detail)
@@ -779,11 +829,12 @@ class Service:
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         creds = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        _pid, uid, _gid = struct.unpack("3i", creds)
+        pid, uid, _gid = struct.unpack("3i", creds)
+        origin = caller_origin(pid)
         try:
             req = json.loads(self.rfile.readline(1 << 20).decode())
             with self.server.service.trail.lock:
-                reply = self.server.service.handle(req, uid)
+                reply = self.server.service.handle(req, uid, origin)
         except Exception as exc:
             reply = {"result": "error", "message": f"service error: {exc}"}
         self.wfile.write((json.dumps(reply) + "\n").encode())

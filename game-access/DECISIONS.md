@@ -148,3 +148,26 @@ Reported by the user. Gate: signed in, chose no campaign slot (intent: play Q Tr
 | Restart check: chose campaign #2's slot, loaded #3 only to inspect it | #3 still listed and loaded normally after the blocked deletions (finding 1 resolved for #3) |
 
 **Conclusion:** the protected campaign could not be overwritten by playing it without a checkout, nor deleted without approval. The gate's slot list (last saved time) gave the player independent evidence of that. The cost is that progress made without a checkout is silently lost, which the 0.2.1 warning at the gate now states before play.
+
+## A13. Remote administration from the Windows laptop (6 December 2026, 13:30 ET; version 0.3.0)
+
+**Request (user):** administer the game's user permissions on the Pop!_OS PC from the Windows laptop used for the Windows edition.
+
+**Decisions (user, 13:32 ET):**
+
+| Question | Choice | Not chosen |
+| --- | --- | --- |
+| How the laptop reaches the PC | **SSH tunnel**: encrypted, key-only, the access service stays unexposed | A web admin page (a new network-facing program with its own sign-in and certificates) |
+| Tool on the laptop | **Windowed app**, like the admin tool on the PC | Command line only |
+| Where | **Same home network only** | Away from home (would need a VPN) |
+| What may be done remotely | **Everything the admin tool does** | Review only |
+
+**Design (0.3.0):**
+- The laptop's key can run only `gac-relay` (forced command, `restrict`), which passes one JSON request per line to the local socket. The SSH server allows only the administrator, only from the home network, only by key; no root, no forwarding of any kind.
+- The service decides whether a caller is remote from the kernel's view: the calling process must be the relay, with sshd as an ancestor; the laptop's address comes from SSH_CONNECTION set by sshd. Nothing the caller sends is trusted for this.
+- Remote callers get administrator commands only. A sign-in is bound to its origin: a remote sign-in can't be used locally or from another address, and a local one can't be used remotely.
+- Every remote sign-in, sign-out, refusal and signed change records "remote over SSH from <address>". The Linux audit trail records the SSH sign-in independently: a cross-check like the 10:40 lockout.
+- The Windows tool keeps one SSH session open while it runs, refuses unknown PC identities (`StrictHostKeyChecking=yes`), and the laptop's setup checks the PC's fingerprint against the one the PC printed before trusting it.
+- Trade-off recorded: the laptop's key has no passphrase, so the tool can start without one. Anyone with that file could reach the relay, but could still do nothing without the administrator's password, and only from the home network.
+
+**Development test (build environment):** `test/dev_test_remote.py`, 19 of 19: origin decided correctly (relay under sshd is remote with the laptop's address; the local tool, a relay not started by sshd, and SSH_CONNECTION alone are all local); remote game starts, checkouts and requests refused and recorded with the origin; sign-ins bound to their origin both ways; the relay passes requests through unchanged and survives a bad line. Not tested here: the Windows tool itself (no Windows in the build environment) and the SSH server; both are checked on the real machines.

@@ -1,4 +1,4 @@
-# Game Access Control 0.2.1
+# Game Access Control 0.3.0
 
 Part 11-style user access control for starting **Star Trek: Voyager - Across the Unknown** on the home Pop!_OS PC, with a readable, tamper-evident access trail and an administrator tool for changing local user access. Home prototype, to demonstrate "what could be"; not for the qualified work instrument.
 
@@ -58,6 +58,24 @@ From a terminal: `sudo gac-daemon --verify`.
 
 **Anchors:** after every event the newest event ID and fingerprint are added to `/var/log/game-access/anchors.txt` and to a copy in the administrator's `~/game-access-anchors/`. Removing events from the end of the trail is then detectable.
 
+## Remote administration from a Windows laptop (0.3.0)
+
+The administrator can work from a Windows laptop on the same home network, with the same sign-in, electronic signatures, separation of duties and lockout as at the PC.
+
+**How it stays closed.** The access service still listens only on its local socket; nothing new faces the network except the SSH server, which is limited to:
+- the administrator account only (`AllowUsers trailadmin@<home network>`), from the home network only;
+- key sign-in only (no passwords over SSH), no root, no forwarding of any kind;
+- the laptop's key can run one program, `gac-relay`, which passes requests to the local socket and does nothing else.
+
+The access service decides for itself whether a caller is remote (the relay's process, started by sshd, and its SSH connection), never from anything the caller sends. Remote callers get administrator commands only; starting the game, checkouts and requests stay at the PC. A sign-in is valid only from where it was made. Every remote sign-in and signed change is recorded with **"remote over SSH from <laptop address>"**, and the Linux audit trail separately records the SSH sign-in.
+
+**Set up**
+1. **Laptop:** run `powershell -ExecutionPolicy Bypass -File windows-remote\setup-laptop.ps1`. It makes the laptop's key and puts `gac-admin-laptop-key.pub` on the Desktop.
+2. **PC:** copy that `.pub` file into this folder, then `sudo bash remote-setup.sh --key gac-admin-laptop-key.pub`. It updates the service to 0.3.0, sets up SSH, runs 11 checks, and prints the PC's address and SSH fingerprint.
+3. **Laptop:** run `setup-laptop.ps1 -PcAddress <address>`, compare the fingerprint with the PC's, answer `yes`. It makes a Desktop shortcut, **Game Access Control (remote)**.
+
+To turn it off: `sudo bash remote-setup.sh --remove` (SSH server off, laptop key and relay removed).
+
 ## Install
 
 1. **Create the administrator account** (a separate person-account, e.g. `trailadmin`), and for testing a **test player** (e.g. `tplayer`):
@@ -90,8 +108,12 @@ No one is a player after install, including you. Your first start is refused wit
 | `game-access.conf` | `/etc/game-access.conf` | Roles, folders, lockout, enforcement |
 | `game-access.pam` | `/etc/pam.d/game-access` | System password check (pam_unix only) |
 | `game-access-admin.desktop` | `/usr/share/applications/` | App menu entry |
+| `gac-relay` | `/usr/local/bin/` | Remote relay (0.3.0): run by SSH for the laptop's key only |
+| `remote-setup.sh` | | Set up, check or remove remote administration (0.3.0) |
+| `windows-remote/setup-laptop.ps1`, `windows-remote/GameAccessRemote.ps1` | the laptop | Laptop setup, and the Windows administrator tool |
 | `install.sh`, `uninstall.sh` | | Install and remove (the trail is always kept) |
 | `test/dev_test.py`, `test/dev_test_slots.py` | not installed | Development tests (32 and 26 checks); they change accounts, groups and file attributes, so only for a test machine |
+| `test/dev_test_remote.py` | not installed | Development test of remote origin, remote limits and the relay (19 checks); needs no root |
 | `DECISIONS.md` | | Requirements, decisions and test records |
 
 ## Notes
@@ -100,6 +122,8 @@ No one is a player after install, including you. Your first start is refused wit
 - Python standard library only (plus Tk for the two windows). The password check uses the system's PAM through `ctypes`.
 
 ## Version history
+
+- **0.3.0** (6 December 2026): remote administration from a Windows laptop over SSH. The service recognizes remote callers itself, allows them administrator commands only, binds a sign-in to its origin, and records "remote over SSH from <address>" with every remote sign-in and signed change. New: `gac-relay`, `remote-setup.sh`, the Windows tool. The trail format is unchanged.
 
 - **0.2.1** (6 December 2026): from the real-game challenge test. A new campaign created and erased in the same session without a checkout is allowed and recorded (user's option B); a new campaign kept in an empty slot is recorded. The gate warns that choosing no slot means existing-campaign progress won't be saved.
 - **0.2.0** (6 December 2026): save protection. Campaign save slots locked unless checked out at the gate or released by a signed approval of an erase request; Q Trials never locked; erasure of a checked-out slot detected; slot states shown in the gate and the admin tool. The installer adds the new settings to an existing configuration and refuses to run while the game is running.
