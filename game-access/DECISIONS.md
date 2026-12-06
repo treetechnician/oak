@@ -171,3 +171,19 @@ Reported by the user. Gate: signed in, chose no campaign slot (intent: play Q Tr
 - Trade-off recorded: the laptop's key has no passphrase, so the tool can start without one. Anyone with that file could reach the relay, but could still do nothing without the administrator's password, and only from the home network.
 
 **Development test (build environment):** `test/dev_test_remote.py`, 19 of 19: origin decided correctly (relay under sshd is remote with the laptop's address; the local tool, a relay not started by sshd, and SSH_CONNECTION alone are all local); remote game starts, checkouts and requests refused and recorded with the origin; sign-ins bound to their origin both ways; the relay passes requests through unchanged and survives a bad line. Not tested here: the Windows tool itself (no Windows in the build environment) and the SSH server; both are checked on the real machines.
+
+## A14. Deployment on pop-os and the Windows laptop (6 December 2026, 13:40 to 14:23 ET; version 0.3.0)
+
+**Setup fixes found during deployment (each recorded as found):**
+1. `remote-setup.sh` looked for the settings at `/etc/game-access/game-access.conf`; they are at `/etc/game-access.conf`. Stopped at its first check; nothing changed. Fixed.
+2. The SSH configuration test needs `/run/sshd`, which exists only after the SSH service first starts. Stopped after installing the server and writing the restrictive settings, before adding any key. Fixed: the folder is created first.
+3. The "no root sign-in" check asked for the per-user view, which doesn't show that setting; the PC was correct (`permitrootlogin no`, set only by this project's file). Fixed: the check reads the plain effective settings.
+4. `setup-laptop.ps1`: Windows PowerShell 5.1 treats `ssh-keyscan`'s note on its error channel as an error. Fixed; then `ssh-keyscan` for Windows (OpenSSH_for_Windows 9.5p2) could not agree a key exchange with the PC's OpenSSH 9.6p1 ("unsupported KEX method sntrup761x25519"). The laptop setup now checks the PC with `ssh` itself, saving the host key to a temporary file and trusting it only after the fingerprint is confirmed; this also proves the laptop's key is accepted.
+
+**PC (remote-setup.sh):** 11 checks; 10 passed on the first full run, the root check failing for reason 3; the PC at 192.168.0.103, home network 192.168.0.0/24, ufw on with SSH allowed from that network only; host key `SHA256:Rr1Gje1wemKziQsVwzaLzTdpX3YsO68Txw73nAX53pk`.
+
+**Laptop:** fingerprint compared and confirmed by the user; setup passed (screenshot taken).
+
+**First remote session (user, about 14:20 ET):** reported as working without fault, with screenshots: sign-in from the laptop, the three tabs filled, signed changes recorded with "remote over SSH from" the laptop's address, the trail verified.
+
+**Finding, for the Audit Trail Viewer:** this PC's address is 192.168.0.103, the address set as the 3D printer in the viewer's settings. That most likely explains the open item where port-0 connections by wine, sudo and Steam were labelled "3d-printer": they were this computer, not the printer. To fix in the viewer's settings (printer's real address) and recheck.
