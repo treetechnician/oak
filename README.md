@@ -4,12 +4,13 @@
 
 **FDA 21 CFR Part 11 audit trails, built in-house where the vendor provided none, and tested by trying to break them.**
 
-🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [5-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
+🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [6-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🤖 [How it uses AI](overview/ai-reviewer.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
 
 ## The 30-second version
 
 - **The problem.** An audit trail is the lasting record of who did what to regulated data, and when. A CentOS-based lab instrument kept none: its vendor provides no audit trail, and an earlier in-house attempt lost its records to default log settings.
 - **The foundation.** The operating system's own audit records, a daily archive that is never deleted, a manifest with copies kept elsewhere, and a read-only viewer for reviewers. No vendor software changed, no new servers. Built on Linux, then rebuilt for Windows in a day.
+- **Featuring the AI audit trail reviewer.** A local AI model drafts the daily audit trail review in plain English; code supplies the facts and checks every citation and number; a person decides. [See how it uses AI](#meet-the-ai-audit-trail-reviewer).
 - **The next generation.** Four programs prototyped at home, with a video game standing in for a lab application: one event ID standard, Part 11-style access control with electronic signatures, a data trail of decisions and saved files, and AI-drafted review summaries checked by code.
 - **Across operating systems.** Users and data access on **Linux** (Pop!_OS) are administered from **Windows** over SSH, in real time: the data owner can sign off a protected data file from Windows, and Linux records the change as made remotely, with its address.
 - **The proof.** Each program was tested by deliberately doing the wrong thing, then checking that the trail caught it. Every decision, test and failure was logged as it happened.
@@ -28,6 +29,14 @@
 | ![Electronic signature](screenshots/next-generation/05-electronic-signature.png) | ![Recorded with event ID](screenshots/next-generation/06-recorded-with-event-id.png) | ![Data trail erasure](screenshots/next-generation/11-data-trail-erasure-found.png) |
 
 📸 **[All 23 screenshots of the next generation, in the order things happened](screenshots/next-generation/README.md)**, including the lockout seen by two trails, decisions in the game's own words, the AI drafts and the [printable review report](screenshots/next-generation/review-report-2026-12-06.pdf).
+
+## Meet the AI audit trail reviewer
+
+Here's how it uses AI: **code finds the facts, AI words them, code checks every word, and a person decides.** Each day, a local AI model drafts the reviewer's summary of the audit trail in plain English, citing the event behind every sentence. It runs on this computer only (Ollama at 127.0.0.1), sees counted facts rather than raw logs, and never edits the trail or approves anything. Seven automatic checks run on every draft, and the facts are printed under it for the reviewer to compare.
+
+![How the AI audit trail reviewer uses AI](overview/ai-reviewer.png)
+
+In the real run above, the AI wrote 177,317 where the facts said 177,316; the number check caught it and marked the draft **CITATION CHECK FAILED**. Full details: [AI Review Summarizer](ai-review-summarizer/README.md).
 
 ## Part 1: the foundation, for the work instrument
 
