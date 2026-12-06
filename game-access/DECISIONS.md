@@ -184,6 +184,16 @@ Reported by the user. Gate: signed in, chose no campaign slot (intent: play Q Tr
 
 **Laptop:** fingerprint compared and confirmed by the user; setup passed (screenshot taken).
 
-**First remote session (user, about 14:20 ET):** reported as working without fault, with screenshots: sign-in from the laptop, the three tabs filled, signed changes recorded with "remote over SSH from" the laptop's address, the trail verified.
+**First remote session (user, 14:20 to 14:23 ET):** worked without fault, with screenshots. From the access trail as seen on the laptop (screenshot 14:34):
+
+| Event | Time | Recorded |
+| --- | --- | --- |
+| POPOS1-GAC-01-000000000069 | 14:20:08 | trailadmin: admin signed in; "tool run in the session of trailadmin; remote over SSH from 192.168.0.100" |
+| POPOS1-GAC-01-000000000070 | 14:22:09 | trailadmin: access revoked, tplayer, signed by trailadmin; "access status no access -> revoked; made remote over SSH from 192.168.0.100" |
+| POPOS1-GAC-01-000000000071 | 14:23:16 | trailadmin: trail verified; "70 events checked; chain, sequence and anchors intact" |
+
+The three runs of remote-setup.sh (13:58, 13:59, 14:01) appear as service stopped and started, 0.3.0, each with the save slots relocked.
+
+**Finding (for 0.3.1):** the remote verification (…0071) doesn't say it was remote; only sign-in, sign-out, refusals and signed changes carry the origin. The sign-in it followed does, so the session is traceable, but every remote event should say so.
 
 **Finding, for the Audit Trail Viewer:** this PC's address is 192.168.0.103, the address set as the 3D printer in the viewer's settings. That most likely explains the open item where port-0 connections by wine, sudo and Steam were labelled "3d-printer": they were this computer, not the printer. To fix in the viewer's settings (printer's real address) and recheck.
