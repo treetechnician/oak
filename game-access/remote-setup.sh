@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Game Access Control 0.3.0 - remote administration from another computer on the home network.
+# Game Access Control 0.3.x - remote administration from another computer on the home network.
 #
 #   sudo bash remote-setup.sh --key laptop-key.pub [--subnet 192.168.0.0/24]
 #   sudo bash remote-setup.sh --remove
@@ -111,7 +111,7 @@ echo "==> Checks"
 fails=0
 check() { if eval "$2" >/dev/null 2>&1; then echo "  PASS  $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 check "access service running"                 "systemctl is-active --quiet game-access"
-check "access service is 0.3.0"                 "grep -q 'VERSION = \"0.3.0\"' /usr/local/sbin/gac-daemon"
+check "access service is 0.3.x"                 "grep -q 'VERSION = \"0.3.' /usr/local/sbin/gac-daemon"
 check "trail verifies"                          "/usr/local/sbin/gac-daemon --verify"
 check "relay installed"                         "test -x $RELAY"
 check "SSH server running"                      "systemctl is-active --quiet ssh || systemctl is-active --quiet ssh.socket"

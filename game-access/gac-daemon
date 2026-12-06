@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gac-daemon - Game Access Control 0.3.0 (root service).
+"""gac-daemon - Game Access Control 0.3.1 (root service).
 
 Part 11-style access control for launching one game, with an audit trail that follows the project's
 Event ID Standard 1.0 (event IDs, gapless sequence, SHA-256 hash chain, anchors).
@@ -48,7 +48,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 CONF = "/etc/game-access.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "request_id", "reason", "signer", "signer_name", "meaning", "detail"]
@@ -496,14 +496,15 @@ class Service:
         fails = [t for t in self.st["failures"].get(user, []) if now - t < window] + [now]
         self.st["failures"][user] = fails
         left = int(self.cfg["MAX_FAILURES"]) - len(fails)
-        self.W(user, f"{context} refused", user, "failed", detail=f"wrong password ({len(fails)} of {self.cfg['MAX_FAILURES']})")
+        where = "" if getattr(self, "origin", "local") == "local" else f"; {self.origin}"
+        self.W(user, f"{context} refused", user, "failed", detail=f"wrong password ({len(fails)} of {self.cfg['MAX_FAILURES']}){where}")
         if left <= 0:
             until = now + float(self.cfg["LOCKOUT_MIN"]) * 60
             self.st["locked_until"][user] = until
             self.st["failures"][user] = []
             self.W(user, "account locked out", user, "locked",
                    detail=f"{self.cfg['MAX_FAILURES']} wrong passwords within {self.cfg['FAILURE_WINDOW_MIN']} min; "
-                          f"locked until {dt.datetime.fromtimestamp(until):%H:%M:%S}")
+                          f"locked until {dt.datetime.fromtimestamp(until):%H:%M:%S}{where}")
         self.trail.save_state()
         return max(left, 0)
 
@@ -544,6 +545,7 @@ class Service:
         user = pwd.getpwuid(uid).pw_name
         cmd = req.get("cmd")
         remote = origin != "local"
+        self.origin = origin            # for records written deeper down (wrong passwords, lockouts)
         if remote and cmd not in REMOTE_COMMANDS:
             self.W(user, "remote request refused", "access service", "denied",
                    detail=f"'{cmd}' is not allowed {origin}; only administrator commands are")
@@ -658,7 +660,8 @@ class Service:
         if cmd == "admin_verify":
             ok, findings, n = verify(self.cfg)
             self.W(admin, "trail verified", self.trail.path, "success" if ok else "failed",
-                   detail=f"{n} events checked; " + ("chain, sequence and anchors intact" if ok else f"{len(findings)} finding(s): {findings[0]}"))
+                   detail=f"{n} events checked; " + ("chain, sequence and anchors intact" if ok else f"{len(findings)} finding(s): {findings[0]}")
+                          + (f"; {origin}" if remote else ""))
             return {"result": "ok", "ok": ok, "findings": findings, "count": n}
         if cmd == "admin_change":
             return self.change(admin, req, origin)
@@ -686,7 +689,8 @@ class Service:
             return {"result": "error", "message": "A slot is released only in answer to a request."}
         if target == admin:
             self.W(admin, f"{action} refused", target, "denied", request_id=rid, reason=reason,
-                   detail="separation of duties: an administrator cannot change their own access")
+                   detail="separation of duties: an administrator cannot change their own access"
+                          + (f"; {origin}" if origin != "local" else ""))
             return {"result": "denied", "message": "Separation of duties: you can't change your own access."}
         if target not in self.human_users():
             return {"result": "error", "message": f"No such user account: {target}"}
@@ -715,7 +719,8 @@ class Service:
                 self.st["checkout_files"].setdefault(slot, [os.path.basename(f) for f in self.slot_files(slot)])
         except subprocess.CalledProcessError as exc:
             msg = exc.stderr.decode(errors="replace").strip()
-            self.W(admin, f"{action} failed", target, "failed", request_id=rid, reason=reason, detail=msg)
+            self.W(admin, f"{action} failed", target, "failed", request_id=rid, reason=reason,
+                   detail=msg + (f"; {origin}" if origin != "local" else ""))
             return {"result": "error", "message": msg}
         if rid:
             self.st["requests"][rid].update(state="approved" if action in ("grant", "release") else "rejected", by=admin,

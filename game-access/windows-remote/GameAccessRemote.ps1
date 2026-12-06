@@ -1,4 +1,4 @@
-# Game Access Control 0.3.0 - administrator tool for Windows (remote).
+# Game Access Control 0.3.1 - administrator tool for Windows (remote).
 #
 # Administers game access on the Pop!_OS PC from this laptop, over SSH, with the same sign-in, electronic
 # signatures, separation of duties and lockout as the tool on the PC. The PC's access service records every
@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 
-$Version = "0.3.0"
+$Version = "0.3.1"
 $AppDir  = Join-Path $env:APPDATA "GameAccessRemote"
 $SshLog  = Join-Path $AppDir "ssh.log"
 $Settings = Get-Content (Join-Path $AppDir "settings.json") -Raw | ConvertFrom-Json
@@ -301,7 +301,7 @@ function Save-Report {
              "Generated:  $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') on $env:COMPUTERNAME with GameAccessRemote $Version (remote)",
              "Filter:     show $($show.SelectedItem); contains '$($contains.Text)'",
              "Events:     $($s.Count) ($($s[0].event_id) to $($s[$s.Count - 1].event_id))",
-             "Integrity:  $(($verifyLine.Text -split ': ', 2)[-1])", "")
+             "Integrity:  $(if ($verifyLine.Text -like 'Integrity (*') { $verifyLine.Text -replace '^Integrity \((.*?)\): ', 'checked at $1: ' } else { 'not checked in this session' })", "")
     foreach ($r in $s) {
         $out += "$($r.time_local)  $($r.event_id)"
         $who = if ($r.full_name) { "$($r.person) ($($r.full_name))" } else { $r.person }

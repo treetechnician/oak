@@ -59,6 +59,26 @@ S.tokens["loc"] = {"admin": "trailadmin", "caller": "vacation", "origin": "local
 check("local sign-in not valid remotely", S.token_admin("loc", R) is None)
 check("local sign-in still valid locally", S.token_admin("loc", "local") == "trailadmin")
 
+# --- 0.3.1: wrong passwords and verification made remotely say so
+class Fake2(Fake):
+    def __init__(self):
+        super().__init__()
+        self.cfg.update(FAILURE_WINDOW_MIN="15", MAX_FAILURES="5", LOCKOUT_MIN="15")
+        self.st = {"failures": {}, "locked_until": {}}
+        self.trail = type("T", (), {"save_state": lambda self: None})()
+S2 = Fake2(); S2.origin = R
+S2.fail("trailadmin", "admin sign-in")
+check("remote wrong password recorded with the origin", "192.168.0.57" in S2.written[-1][1].get("detail", ""), S2.written[-1:])
+for _ in range(4):
+    S2.fail("trailadmin", "admin sign-in")
+check("remote lockout recorded with the origin", S2.written[-1][0][1] == "account locked out" and "192.168.0.57" in S2.written[-1][1].get("detail", ""), S2.written[-1:])
+S3 = Fake2(); S3.origin = "local"; S3.fail("vacation", "game start")
+check("local wrong password has no origin note", "SSH" not in S3.written[-1][1].get("detail", ""))
+d.verify = lambda cfg: (True, [], 70)
+S.tokens["tok"]["last"] = d.time.time(); S.trail = type("T", (), {"path": "/var/log/game-access/access-trail.csv"})()
+S.handle({"cmd": "admin_verify", "token": "tok"}, uid, R)
+check("remote verification recorded with the origin", S.written[-1][0][1] == "trail verified" and "192.168.0.57" in S.written[-1][1].get("detail", ""), S.written[-1:])
+
 # --- relay: passes lines through a socket unchanged; rejects non-JSON
 sockdir = tempfile.mkdtemp(); path = f"{sockdir}/gac.sock"
 srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); srv.bind(path); srv.listen(5)

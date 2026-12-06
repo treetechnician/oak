@@ -1,4 +1,4 @@
-# Game Access Control 0.3.0
+# Game Access Control 0.3.1
 
 Part 11-style user access control for starting **Star Trek: Voyager - Across the Unknown** on the home Pop!_OS PC, with a readable, tamper-evident access trail and an administrator tool for changing local user access. Home prototype, to demonstrate "what could be"; not for the qualified work instrument.
 
@@ -113,7 +113,7 @@ No one is a player after install, including you. Your first start is refused wit
 | `windows-remote/setup-laptop.ps1`, `windows-remote/GameAccessRemote.ps1` | the laptop | Laptop setup, and the Windows administrator tool |
 | `install.sh`, `uninstall.sh` | | Install and remove (the trail is always kept) |
 | `test/dev_test.py`, `test/dev_test_slots.py` | not installed | Development tests (32 and 26 checks); they change accounts, groups and file attributes, so only for a test machine |
-| `test/dev_test_remote.py` | not installed | Development test of remote origin, remote limits and the relay (19 checks); needs no root |
+| `test/dev_test_remote.py` | not installed | Development test of remote origin, remote limits and the relay (24 checks); needs no root |
 | `DECISIONS.md` | | Requirements, decisions and test records |
 
 ## Notes
@@ -122,6 +122,8 @@ No one is a player after install, including you. Your first start is refused wit
 - Python standard library only (plus Tk for the two windows). The password check uses the system's PAM through `ctypes`.
 
 ## Version history
+
+- **0.3.1** (6 December 2026): every event made remotely says so, including trail verification, wrong passwords and lockouts, refusals and failed changes (finding from the first remote session, DECISIONS A14). The printable review report states when the integrity check was run, so events written after it (such as the record of the check itself) aren't mistaken for unverified ones. Development test of remote administration: 24 checks.
 
 - **0.3.0** (6 December 2026): remote administration from a Windows laptop over SSH. The service recognizes remote callers itself, allows them administrator commands only, binds a sign-in to its origin, and records "remote over SSH from <address>" with every remote sign-in and signed change. New: `gac-relay`, `remote-setup.sh`, the Windows tool. The trail format is unchanged. Deployed the same day; four setup fixes found during deployment are recorded in DECISIONS A14, including checking the PC with `ssh` rather than `ssh-keyscan`, which for Windows 9.5 can't agree a key exchange with OpenSSH 9.6.
 

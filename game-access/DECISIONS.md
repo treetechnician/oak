@@ -197,3 +197,10 @@ The three runs of remote-setup.sh (13:58, 13:59, 14:01) appear as service stoppe
 **Finding (for 0.3.1):** the remote verification (…0071) doesn't say it was remote; only sign-in, sign-out, refusals and signed changes carry the origin. The sign-in it followed does, so the session is traceable, but every remote event should say so.
 
 **Finding, for the Audit Trail Viewer:** this PC's address is 192.168.0.103, the address set as the 3D printer in the viewer's settings. That most likely explains the open item where port-0 connections by wine, sudo and Steam were labelled "3d-printer": they were this computer, not the printer. To fix in the viewer's settings (printer's real address) and recheck.
+
+## A15. Build 0.3.1 (6 December 2026, 14:45 ET)
+
+From A14 and the earlier review-report finding (12:49 report: "Events: 58" but "Integrity: PASSED - 57 events"):
+- Every record written for a remote caller now carries "remote over SSH from <address>": trail verification, wrong passwords, lockouts, separation-of-duties refusals and failed changes, in addition to sign-in, sign-out and signed changes (0.3.0).
+- The review report's integrity line states when the check was run ("checked at 12:48:44: PASSED - 57 events ..."), on the PC and on the laptop, so a later event, such as the record of the check itself, isn't read as unverified.
+- Development test: `test/dev_test_remote.py` 24 of 24 (5 new: remote wrong password, remote lockout, local wrong password unchanged, remote verification).

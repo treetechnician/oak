@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gac-admin - Game Access Control 0.2.1 administrator tool.
+"""gac-admin - Game Access Control 0.3.1 administrator tool.
 
 Sign in with an administrator account (member of trail-admins). Then:
   Users     - every user account and its access; grant, suspend, restore, revoke, clear lockout
@@ -18,7 +18,7 @@ import textwrap
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-VERSION = "0.2.1"
+VERSION = "0.3.1"
 SOCKET = os.environ.get("GAC_SOCKET", "/run/game-access/gac.sock")
 ACTIONS = {"grant": "Grant access", "suspend": "Suspend access", "restore": "Restore access",
            "revoke": "Revoke access", "unlock": "Clear lockout", "reject": "Reject request",
@@ -351,7 +351,8 @@ class Admin(tk.Tk):
         if not path:
             return
         text = report_text(self.shown, "Game Access Control - access trail review report",
-                           self.verify_line.get().split(": ", 1)[-1],
+                           self.verify_line.get().replace("Integrity (", "checked at ").replace("): ", ": ", 1)
+                           if "(" in self.verify_line.get() else "not checked in this session",
                            f"show {self.show.get()}; contains '{self.contains.get()}'")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
