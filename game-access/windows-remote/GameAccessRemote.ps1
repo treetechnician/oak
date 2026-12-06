@@ -1,4 +1,4 @@
-# Game Access Control 0.3.1 - administrator tool for Windows (remote).
+# Game Access Control 0.4.0 - administrator and data owner tool for Windows (remote).
 #
 # Administers game access on the Pop!_OS PC from this laptop, over SSH, with the same sign-in, electronic
 # signatures, separation of duties and lockout as the tool on the PC. The PC's access service records every
@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 
-$Version = "0.3.1"
+$Version = "0.4.0"
 $AppDir  = Join-Path $env:APPDATA "GameAccessRemote"
 $SshLog  = Join-Path $AppDir "ssh.log"
 $Settings = Get-Content (Join-Path $AppDir "settings.json") -Raw | ConvertFrom-Json
@@ -19,7 +19,7 @@ $Actions  = [ordered]@{ grant = "Grant access"; suspend = "Suspend access"; rest
 $Meanings = @{ grant = "Approved: grant access to the game"; suspend = "Approved: suspend access to the game";
                restore = "Approved: restore access to the game"; revoke = "Approved: revoke access to the game";
                reject = "Rejected: access request"; unlock = "Approved: clear lockout";
-               release = "Approved: release campaign save slot for erase or overwrite" }
+               release = "Approved by the data owner: release campaign save slot for erase or overwrite" }
 $ShowNames = @("Everything", "Game starts (allowed, refused, cancelled)", "Requests and decisions", "Signed changes",
                "Refused, failed, locked and warnings", "Administrator sign-ins", "Remote (over SSH)")
 
@@ -94,7 +94,7 @@ function New-Bar { $p = New-Object Windows.Forms.FlowLayoutPanel; $p.Dock = "Bot
 
 # ---------------------------------------------------------------- main window
 $form = New-Object Windows.Forms.Form
-$form.Text = "Game Access Control $Version - administrator (remote: $($Settings.host))"
+$form.Text = "Game Access Control $Version - administrator and data owner (remote: $($Settings.host))"
 $form.Size = New-Object Drawing.Size(1180, 700)
 $form.StartPosition = "CenterScreen"
 
@@ -107,7 +107,7 @@ $tabs = New-Object Windows.Forms.TabControl; $tabs.Dock = "Fill"
 
 # Users
 $tabUsers = New-Object Windows.Forms.TabPage "Users"
-$users = New-List @(@("Account", 140), @("Full name", 220), @("Access", 120), @("Admin", 70), @("Failed passwords", 120), @("Locked until", 120))
+$users = New-List @(@("Account", 140), @("Full name", 200), @("Access", 110), @("Admin", 60), @("Data owner", 90), @("Failed passwords", 120), @("Locked until", 110))
 $ub = New-Bar
 foreach ($a in @("grant", "suspend", "restore", "revoke", "unlock")) {
     $b = New-Button ($Actions[$a] + "...") {
@@ -164,7 +164,7 @@ function Refresh-All {
     $tr = Call @{ cmd = "admin_trail" };    if (-not $tr) { return }
     $users.Items.Clear()
     foreach ($u in $ov.users) {
-        Add-Row $users @($u.user, $u.name, $u.status, $(if ($u.admin) { "yes" } else { "" }), $(if ($u.failures) { $u.failures } else { "" }), $u.locked_until)
+        Add-Row $users @($u.user, $u.name, $u.status, $(if ($u.admin) { "yes" } else { "" }), $(if ($u.owner) { "yes" } else { "" }), $(if ($u.failures) { $u.failures } else { "" }), $u.locked_until)
     }
     $reqs.Items.Clear()
     $ids = @($ov.requests.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object -Descending)
@@ -210,8 +210,8 @@ function Add-Box($d, $x, $y, $w, [bool]$secret = $false) {
 
 function Show-Login {
     $d = New-Dialog "Administrator sign-in" 430 250
-    Add-Label $d "Sign in with an administrator account on the PC ($($Settings.host)).`nSign-ins are recorded in the access trail, with this laptop's address." 14 12 | Out-Null
-    Add-Label $d "Administrator account" 14 66 | Out-Null
+    Add-Label $d "Sign in as an administrator or a data owner on the PC ($($Settings.host)).`nSign-ins are recorded in the access trail, with this laptop's address." 14 12 | Out-Null
+    Add-Label $d "Account" 14 66 | Out-Null
     $u = Add-Box $d 170 63 230; $u.Text = $Settings.admin
     Add-Label $d "Password" 14 98 | Out-Null
     $p = Add-Box $d 170 95 230 $true
@@ -224,7 +224,7 @@ function Show-Login {
         finally { $p.Text = "" }
         if ($r.result -eq "ok") {
             $script:token = $r.token; $script:admin = $u.Text.Trim()
-            $status.Text = "Signed in as $($script:admin) ($($r.name)), remotely over SSH to $($Settings.host)."
+            $status.Text = "Signed in as $($script:admin) ($($r.name)), $($r.role), remotely over SSH to $($Settings.host)."
             $d.Tag = "ok"; $d.Close()
         } elseif ($r.result -eq "wrong") { $note.Text = "Wrong password. $($r.left) attempt(s) left before the account is locked." }
         elseif ($r.result -eq "locked") { $note.Text = "This account is locked until $($r.until)." }

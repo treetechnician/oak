@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gac-admin - Game Access Control 0.3.1 administrator tool.
+"""gac-admin - Game Access Control 0.4.0 administrator and data owner tool.
 
 Sign in with an administrator account (member of trail-admins). Then:
   Users     - every user account and its access; grant, suspend, restore, revoke, clear lockout
@@ -18,7 +18,7 @@ import textwrap
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 SOCKET = os.environ.get("GAC_SOCKET", "/run/game-access/gac.sock")
 ACTIONS = {"grant": "Grant access", "suspend": "Suspend access", "restore": "Restore access",
            "revoke": "Revoke access", "unlock": "Clear lockout", "reject": "Reject request",
@@ -26,7 +26,7 @@ ACTIONS = {"grant": "Grant access", "suspend": "Suspend access", "restore": "Res
 MEANINGS = {"grant": "Approved: grant access to the game", "suspend": "Approved: suspend access to the game",
             "restore": "Approved: restore access to the game", "revoke": "Approved: revoke access to the game",
             "reject": "Rejected: access request", "unlock": "Approved: clear lockout",
-            "release": "Approved: release campaign save slot for erase or overwrite"}
+            "release": "Approved by the data owner: release campaign save slot for erase or overwrite"}
 SHOW = {"Everything": lambda r: True,
         "Game starts (allowed, refused, cancelled)": lambda r: r["action"].startswith(("game start", "game started")),
         "Requests and decisions": lambda r: bool(r["request_id"]) or "request" in r["action"],
@@ -84,7 +84,7 @@ def report_text(rows, title, verify_line, filters):
 class Admin(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"Game Access Control {VERSION} - administrator")
+        self.title(f"Game Access Control {VERSION} - administrator and data owner")
         self.geometry("1150x680")
         self.token, self.admin, self.rows, self.shown = None, None, [], []
         self.status = tk.StringVar(value="Not signed in.")
@@ -112,9 +112,9 @@ class Admin(tk.Tk):
         dlg.grab_set()
         f = ttk.Frame(dlg, padding=14)
         f.pack()
-        ttk.Label(f, text="Sign in with an administrator account.\nSign-ins are recorded in the access trail.").grid(row=0, columnspan=2, sticky="w")
+        ttk.Label(f, text="Sign in as an administrator or a data owner.\nData owners decide on access to data files; administrators on everything else.\nSign-ins are recorded in the access trail.").grid(row=0, columnspan=2, sticky="w")
         user, pw, note = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        ttk.Label(f, text="Administrator account").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Label(f, text="Account").grid(row=1, column=0, sticky="w", pady=4)
         e1 = ttk.Entry(f, textvariable=user, width=26)
         e1.grid(row=1, column=1)
         ttk.Label(f, text="Password").grid(row=2, column=0, sticky="w")
@@ -131,7 +131,7 @@ class Admin(tk.Tk):
             pw.set("")
             if r.get("result") == "ok":
                 self.token, self.admin = r["token"], user.get().strip()
-                self.status.set(f"Signed in as {self.admin} ({r['name']}).")
+                self.status.set(f"Signed in as {self.admin} ({r['name']}), {r.get('role', 'administrator')}.")
                 dlg.destroy()
                 self.refresh()
             elif r.get("result") == "wrong":
@@ -166,10 +166,10 @@ class Admin(tk.Tk):
 
         uf = ttk.Frame(nb, padding=6)
         nb.add(uf, text="Users")
-        cols = ("user", "name", "access", "admin", "failed", "locked")
+        cols = ("user", "name", "access", "admin", "owner", "failed", "locked")
         self.users = ttk.Treeview(uf, columns=cols, show="headings", selectmode="browse")
-        for c, w, t in zip(cols, (140, 220, 120, 70, 120, 120),
-                           ("Account", "Full name", "Access", "Admin", "Failed passwords", "Locked until")):
+        for c, w, t in zip(cols, (140, 200, 110, 60, 90, 120, 110),
+                           ("Account", "Full name", "Access", "Admin", "Data owner", "Failed passwords", "Locked until")):
             self.users.heading(c, text=t)
             self.users.column(c, width=w)
         self.users.pack(fill="both", expand=True)
@@ -232,7 +232,7 @@ class Admin(tk.Tk):
         self.users.delete(*self.users.get_children())
         for u in ov["users"]:
             self.users.insert("", "end", iid=u["user"], values=(u["user"], u["name"], u["status"],
-                                                                 "yes" if u["admin"] else "", u["failures"] or "",
+                                                                 "yes" if u["admin"] else "", "yes" if u.get("owner") else "", u["failures"] or "",
                                                                  u["locked_until"]))
         self.reqs.delete(*self.reqs.get_children())
         for rid, r in sorted(ov["requests"].items(), reverse=True):

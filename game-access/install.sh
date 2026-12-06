@@ -29,6 +29,7 @@ dpkg -s python3-tk >/dev/null 2>&1 || apt-get install -y python3-tk
 echo "==> Roles (groups)"
 getent group stv-players  >/dev/null || groupadd stv-players
 getent group trail-admins >/dev/null || groupadd trail-admins
+getent group data-owners  >/dev/null || groupadd data-owners      # 0.4.0: the people responsible for the data files
 gpasswd -a "$ADMIN" trail-admins >/dev/null
 echo "   $ADMIN is an administrator. No one is a player yet: players get access through a request"
 echo "   approved in the admin tool, so the first grant is signed and recorded."
@@ -38,6 +39,7 @@ install -m 644 "$HERE/game-access.pam" /etc/pam.d/game-access
 install -m 755 "$HERE/gac-daemon" /usr/local/sbin/gac-daemon
 install -m 755 "$HERE/gac-gate"   /usr/local/bin/gac-gate
 install -m 755 "$HERE/gac-admin"  /usr/local/bin/gac-admin
+install -m 755 "$HERE/gac-relay"  /usr/local/bin/gac-relay
 install -m 644 "$HERE/game-access-admin.desktop" /usr/share/applications/game-access-admin.desktop
 if [[ ! -f /etc/game-access.conf ]]; then
   TRAIL_SAVES="$(grep -s '^SAVE_DIR=' /etc/game-trail.conf | cut -d= -f2- | tr -d '"')"
@@ -49,6 +51,8 @@ else
 fi
 # Save protection (0.2.0): add the settings if this conf predates them
 SAVE_DIR="$(grep -s '^SAVE_DIR=' /etc/game-trail.conf | cut -d= -f2- | tr -d '"')"
+# Data owners (0.4.0): add the setting if this conf predates it
+grep -q '^OWNERS_GROUP=' /etc/game-access.conf || printf '\n# Data owners (0.4.0): the only role that may decide on access to protected data files\nOWNERS_GROUP="data-owners"\n' >> /etc/game-access.conf
 if ! grep -q '^SAVE_DIR=' /etc/game-access.conf; then
   cat >> /etc/game-access.conf <<CONF
 
@@ -88,6 +92,8 @@ check "socket ready"                      "test -S /run/game-access/gac.sock"
 check "trail readable by administrators only" "test \"\$(stat -c %a /var/log/game-access/access-trail.csv)\" = 640"
 check "trail verifies"                    "/usr/local/sbin/gac-daemon --verify"
 check "$ADMIN holds the Administrator role" "id -nG $ADMIN | grep -qw trail-admins"
+check "data owner group exists"            "getent group data-owners"
+check "$ADMIN is not a data owner"          "! id -nG $ADMIN | grep -qw data-owners"
 check "launch gate installed"             "test -x /usr/local/bin/gac-gate"
 check "admin tool installed"              "test -x /usr/local/bin/gac-admin"
 SD="$(grep '^SAVE_DIR=' /etc/game-access.conf | cut -d= -f2- | tr -d '"')"

@@ -1,4 +1,4 @@
-# Game Access Control 0.3.1
+# Game Access Control 0.4.0
 
 Part 11-style user access control for starting **Star Trek: Voyager - Across the Unknown** on the home Pop!_OS PC, with a readable, tamper-evident access trail and an administrator tool for changing local user access. Home prototype, to demonstrate "what could be"; not for the qualified work instrument.
 
@@ -8,10 +8,11 @@ The first program built on the project's **Event ID Standard 1.0** (`../standard
 
 | Role | Linux group | May |
 | --- | --- | --- |
-| Player | `stv-players` | start the game (after entering their own password) |
-| Administrator | `trail-admins` | grant, suspend, restore and revoke access; approve or reject requests; clear lockouts; read, verify, export and report the trail (all reviewer rights) |
+| Player (operator) | `stv-players` | start the game (after entering their own password); ask for access, and ask to erase or overwrite a protected save |
+| Administrator | `trail-admins` | grant, suspend, restore and revoke access to the application; approve or reject access requests; clear lockouts; read, verify, export and report the trail |
+| **Data owner** (0.4.0) | `data-owners` | the person responsible for the data files: **the only role that may approve or reject access to protected data files** (erase or overwrite of a campaign save); read, verify, export and report the trail |
 
-The administrator is a **separate account** from the everyday player account. An administrator can't change their own access or approve their own request (separation of duties).
+Each role is a **separate account**. Separation of duties: no one decides on their own request; administrators may not decide on access to data files; anyone in both the administrator and data owner groups may decide on neither. Every decision is an electronic signature that records which role it was signed as.
 
 ## What happens
 
@@ -114,6 +115,7 @@ No one is a player after install, including you. Your first start is refused wit
 | `install.sh`, `uninstall.sh` | | Install and remove (the trail is always kept) |
 | `test/dev_test.py`, `test/dev_test_slots.py` | not installed | Development tests (32 and 26 checks); they change accounts, groups and file attributes, so only for a test machine |
 | `test/dev_test_remote.py` | not installed | Development test of remote origin, remote limits and the relay (24 checks); needs no root |
+| `test/dev_test_owners.py` | not installed | Development test of the data owner role (17 checks); needs no root |
 | `DECISIONS.md` | | Requirements, decisions and test records |
 
 ## Notes
@@ -122,6 +124,8 @@ No one is a player after install, including you. Your first start is refused wit
 - Python standard library only (plus Tk for the two windows). The password check uses the system's PAM through `ctypes`.
 
 ## Version history
+
+- **0.4.0** (6 December 2026): **data owners**. A third role group, `data-owners`, the people responsible for the data files, alone approve or reject access to protected data files; administrators keep application access and accounts but may not decide on data access. Data owners sign in to the same admin tool, at the PC or remotely from the laptop (`remote-setup.sh --account`). The installer creates the group; the access service records which role every signature was made as. Development tests: data owner rules 17 checks; remote 24; slot test updated so the release is signed by a data owner.
 
 - **0.3.1** (6 December 2026): every event made remotely says so, including trail verification, wrong passwords and lockouts, refusals and failed changes (finding from the first remote session, DECISIONS A14). The printable review report states when the integrity check was run, so events written after it (such as the record of the check itself) aren't mistaken for unverified ones. Development test of remote administration: 24 checks.
 

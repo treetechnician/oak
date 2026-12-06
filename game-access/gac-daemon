@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gac-daemon - Game Access Control 0.3.1 (root service).
+"""gac-daemon - Game Access Control 0.4.0 (root service).
 
 Part 11-style access control for launching one game, with an audit trail that follows the project's
 Event ID Standard 1.0 (event IDs, gapless sequence, SHA-256 hash chain, anchors).
@@ -25,6 +25,11 @@ key that can run only gac-relay, which passes requests to this socket. The daemo
 (from the relay's process and its SSH connection, never from anything the caller sends), allows them administrator
 commands only, binds their sign-in to that origin, and records the origin with every sign-in and signed change.
 
+Data owners (0.4.0): a third role group, the people responsible for the data files, who are neither players nor
+administrators. Only a data owner may decide on access to protected data files (approve or reject a request to
+erase or overwrite a campaign save slot); administrators keep application access and accounts but may not decide on
+data access; anyone in both groups may decide neither way on data. No one decides on their own request.
+
   sudo gac-daemon --verify      check the hash chain, sequence and anchors, then exit
 """
 
@@ -48,7 +53,7 @@ import sys
 import threading
 import time
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 CONF = "/etc/game-access.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "request_id", "reason", "signer", "signer_name", "meaning", "detail"]
@@ -63,8 +68,9 @@ MEANINGS = {
     "revoke": "Approved: revoke access to the game",
     "reject": "Rejected: access request",
     "unlock": "Approved: clear lockout",
-    "release": "Approved: release campaign save slot for erase or overwrite",
+    "release": "Approved by the data owner: release campaign save slot for erase or overwrite",
 }
+REJECT_DATA_MEANING = "Rejected by the data owner: request to erase or overwrite a campaign save slot"
 TOKEN_IDLE_S = 15 * 60
 RELAY = "/usr/local/bin/gac-relay"
 REMOTE_COMMANDS = {"admin_login", "admin_logout", "admin_overview", "admin_trail", "admin_verify", "admin_change"}
@@ -102,7 +108,7 @@ def caller_origin(pid, proc="/proc"):
 
 # ------------------------------------------------------------------ configuration
 def load_config(path=CONF):
-    cfg = {"GAME_NAME": "game", "GAME_EXE_MATCH": "", "PLAYERS_GROUP": "stv-players", "ADMINS_GROUP": "trail-admins",
+    cfg = {"GAME_NAME": "game", "GAME_EXE_MATCH": "", "PLAYERS_GROUP": "stv-players", "ADMINS_GROUP": "trail-admins", "OWNERS_GROUP": "data-owners",
            "TRAIL_DIR": "/var/log/game-access", "STATE_DIR": "/var/lib/game-access", "SOCKET": "/run/game-access/gac.sock",
            "ANCHOR_DIR": "", "ANCHOR_OWNER": "", "SOURCE": "POPOS1-GAC-01", "MAX_FAILURES": "5",
            "FAILURE_WINDOW_MIN": "15", "LOCKOUT_MIN": "15", "GRANT_WINDOW_S": "180", "ENFORCE": "stop",
@@ -528,10 +534,18 @@ class Service:
         if not t or time.time() - t["last"] > TOKEN_IDLE_S:
             self.tokens.pop(token, None)
             return None
-        if t["admin"] not in members(self.cfg["ADMINS_GROUP"]):
+        if t["admin"] not in self.signers():
             return None
         t["last"] = time.time()
         return t["admin"]
+
+    def signers(self):
+        return set(members(self.cfg["ADMINS_GROUP"])) | set(members(self.cfg["OWNERS_GROUP"]))
+
+    def role_of(self, user):
+        roles = [name for name, g in (("administrator", "ADMINS_GROUP"), ("data owner", "OWNERS_GROUP"))
+                 if user in members(self.cfg[g])]
+        return " and ".join(roles) or "none"
 
     def human_users(self):
         out = []
@@ -623,9 +637,9 @@ class Service:
             return {"result": "ok", "request_id": rid}
         if cmd == "admin_login":
             admin = req.get("admin", "")
-            if admin not in members(self.cfg["ADMINS_GROUP"]):
+            if admin not in self.signers():
                 self.W(admin or "(blank)", "admin sign-in refused", "access admin tool", "denied",
-                       detail=f"not a member of {self.cfg['ADMINS_GROUP']}; tool run by {user}"
+                       detail=f"not a member of {self.cfg['ADMINS_GROUP']} or {self.cfg['OWNERS_GROUP']}; tool run by {user}"
                               + (f"; {origin}" if remote else ""))
                 return {"result": "denied", "message": "That account is not an administrator."}
             res, info = self.password_ok(admin, req.get("password", ""), "admin sign-in")
@@ -635,8 +649,8 @@ class Service:
             token = secrets.token_hex(16)
             self.tokens[token] = {"admin": admin, "caller": user, "origin": origin, "last": time.time()}
             self.W(admin, "admin signed in", "access admin tool", "success",
-                   detail=f"tool run in the session of {user}" + (f"; {origin}" if remote else ""))
-            return {"result": "ok", "token": token, "name": full_name(admin)}
+                   detail=f"as {self.role_of(admin)}; tool run in the session of {user}" + (f"; {origin}" if remote else ""))
+            return {"result": "ok", "token": token, "name": full_name(admin), "role": self.role_of(admin)}
         if cmd == "admin_logout":
             t = self.tokens.get(req.get("token", ""))
             if t and t.get("origin", "local") == origin:
@@ -650,10 +664,11 @@ class Service:
         if cmd == "admin_overview":
             users = [{"user": u, "name": full_name(u), "status": self.status_of(u),
                       "admin": u in members(self.cfg["ADMINS_GROUP"]),
+                      "owner": u in members(self.cfg["OWNERS_GROUP"]),
                       "failures": len(self.st["failures"].get(u, [])),
                       "locked_until": dt.datetime.fromtimestamp(self.locked(u)).strftime("%H:%M") if self.locked(u) else ""}
                      for u in self.human_users()]
-            return {"result": "ok", "users": users, "requests": self.st["requests"], "you": admin,
+            return {"result": "ok", "users": users, "requests": self.st["requests"], "you": admin, "role": self.role_of(admin),
                     "slots": self.slot_overview()}
         if cmd == "admin_trail":
             return {"result": "ok", "rows": self.trail.rows()}
@@ -675,8 +690,8 @@ class Service:
         if not reason:
             return {"result": "error", "message": "A reason is required for every change."}
         if req.get("signer") != admin:
-            return {"result": "error", "message": "The signature must be by the signed-in administrator."}
-        slot = ""
+            return {"result": "error", "message": "The signature must be by the signed-in administrator or data owner."}
+        slot, kind = "", ""
         if rid:
             r = self.st["requests"].get(rid)
             if not r or r["state"] != "pending":
@@ -687,9 +702,22 @@ class Service:
             target, slot = r["user"], r.get("slot", "")
         elif action == "release":
             return {"result": "error", "message": "A slot is released only in answer to a request."}
+        # Roles (0.4.0): data owners alone decide on access to data files; administrators decide everything else
+        data_decision = action == "release" or kind == "erase slot"
+        where = f"; {origin}" if origin != "local" else ""
+        admins, owners = set(members(self.cfg["ADMINS_GROUP"])), set(members(self.cfg["OWNERS_GROUP"]))
+        if data_decision and (admin not in owners or admin in admins):
+            why = ("separation of duties: an administrator may not decide on access to data files" if admin in admins
+                   else "only a data owner may decide on access to data files")
+            self.W(admin, f"{action} refused", target or "(request)", "denied", request_id=rid, reason=reason, detail=why + where)
+            return {"result": "denied", "message": why[0].upper() + why[1:] + "."}
+        if not data_decision and admin not in admins:
+            why = "only an administrator may change access to the application or accounts"
+            self.W(admin, f"{action} refused", target, "denied", request_id=rid, reason=reason, detail=why + where)
+            return {"result": "denied", "message": why[0].upper() + why[1:] + "."}
         if target == admin:
             self.W(admin, f"{action} refused", target, "denied", request_id=rid, reason=reason,
-                   detail="separation of duties: an administrator cannot change their own access"
+                   detail="separation of duties: no one may decide on their own access"
                           + (f"; {origin}" if origin != "local" else ""))
             return {"result": "denied", "message": "Separation of duties: you can't change your own access."}
         if target not in self.human_users():
@@ -732,8 +760,10 @@ class Service:
                   f"access status {before} -> {after}")
         if origin != "local":
             detail += f"; made {origin}"
+        meaning = REJECT_DATA_MEANING if (action == "reject" and kind == "erase slot") else MEANINGS[action]
+        detail += f"; signed as {'data owner' if data_decision else 'administrator'}"
         row = self.W(admin, DONE[action], f"slot {slot} ({target})" if slot else target, "success",
-                     request_id=rid, reason=reason, signer=admin, signer_name=full_name(admin), meaning=MEANINGS[action],
+                     request_id=rid, reason=reason, signer=admin, signer_name=full_name(admin), meaning=meaning,
                      detail=detail)
         return {"result": "ok", "event_id": row["event_id"], "status": after}
 
@@ -744,7 +774,7 @@ class Service:
             self._check_groups()
 
     def _check_groups(self):
-        for group in (self.cfg["PLAYERS_GROUP"], self.cfg["ADMINS_GROUP"]):
+        for group in (self.cfg["PLAYERS_GROUP"], self.cfg["ADMINS_GROUP"], self.cfg["OWNERS_GROUP"]):
             now = sorted(members(group))
             before = self.st["groups"].get(group)
             if before is None:

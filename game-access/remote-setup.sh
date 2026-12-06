@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Game Access Control 0.3.x - remote administration from another computer on the home network.
 #
-#   sudo bash remote-setup.sh --key laptop-key.pub [--subnet 192.168.0.0/24]
+#   sudo bash remote-setup.sh --key laptop-key.pub [--account NAME] [--subnet 192.168.0.0/24]
+#     --account: whose key it is (an administrator or a data owner; default: the first administrator)
 #   sudo bash remote-setup.sh --remove
 #
 # What it does (Pop!_OS PC):
@@ -16,11 +17,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CONF=/etc/game-access.conf
 SSHD_DROPIN=/etc/ssh/sshd_config.d/10-game-access-remote.conf
 RELAY=/usr/local/bin/gac-relay
-KEY="" SUBNET="" REMOVE=0
+KEY="" SUBNET="" REMOVE=0 ACCOUNT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --key) KEY="$2"; shift 2 ;;
     --subnet) SUBNET="$2"; shift 2 ;;
+    --account) ACCOUNT="$2"; shift 2 ;;
     --remove) REMOVE=1; shift ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
@@ -29,19 +31,22 @@ done
 [ -f "$CONF" ] || { echo "Game Access Control isn't installed (no $CONF). Run install.sh first."; exit 1; }
 ADMIN="$(getent group trail-admins | cut -d: -f4 | cut -d, -f1)"
 [ -n "$ADMIN" ] || { echo "No administrator in group trail-admins."; exit 1; }
-AHOME="$(getent passwd "$ADMIN" | cut -d: -f6)"
+SIGNERS="$( { getent group trail-admins | cut -d: -f4; getent group data-owners | cut -d: -f4; } | tr ',' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')"
+ACCOUNT="${ACCOUNT:-$ADMIN}"
+case " $SIGNERS " in *" $ACCOUNT "*) ;; *) echo "$ACCOUNT is neither an administrator nor a data owner."; exit 1 ;; esac
+AHOME="$(getent passwd "$ACCOUNT" | cut -d: -f6)"
 AK="$AHOME/.ssh/authorized_keys"
 
 if [ "$REMOVE" -eq 1 ]; then
   rm -f "$SSHD_DROPIN"
-  [ -f "$AK" ] && sed -i '\#command="/usr/local/bin/gac-relay"#d' "$AK"
+  for u in $SIGNERS; do h="$(getent passwd "$u" | cut -d: -f6)"; [ -f "$h/.ssh/authorized_keys" ] && sed -i '\#command="/usr/local/bin/gac-relay"#d' "$h/.ssh/authorized_keys"; done
   if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     ufw status numbered | grep "game-access remote admin" >/dev/null && \
       yes | ufw delete "$(ufw status numbered | grep 'game-access remote admin' | head -1 | sed 's/^\[ *\([0-9]*\)\].*/\1/')" >/dev/null || true
   fi
   rm -f "$RELAY"
   systemctl disable --now ssh.socket ssh.service >/dev/null 2>&1 || true
-  echo "Remote administration removed: SSH server off, laptop key and relay removed. The access service stays at 0.3.0."
+  echo "Remote administration removed: SSH server off, laptop keys and relay removed. The access service stays installed."
   exit 0
 fi
 
@@ -72,8 +77,8 @@ if ! command -v sshd >/dev/null; then
 fi
 cat > "$SSHD_DROPIN" <<CONFEOF
 # Game Access Control 0.3.0: remote administration only. Written by remote-setup.sh.
-# Only the administrator, only from the home network, only with a key; nothing but gac-relay can run.
-AllowUsers $ADMIN@$SUBNET
+# Only administrators and data owners, only from the home network, only with a key; nothing but gac-relay can run.
+AllowUsers $(for u in $SIGNERS; do printf '%s@%s ' "$u" "$SUBNET"; done)
 PubkeyAuthentication yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -89,9 +94,9 @@ chmod 644 "$SSHD_DROPIN"
 install -d -m 755 /run/sshd      # made by the ssh service when it starts; sshd -t needs it now
 sshd -t
 
-echo "==> Laptop key for $ADMIN (runs gac-relay only)"
-install -d -m 700 -o "$ADMIN" -g "$ADMIN" "$AHOME/.ssh"
-touch "$AK"; chown "$ADMIN:$ADMIN" "$AK"; chmod 600 "$AK"
+echo "==> Laptop key for $ACCOUNT (runs gac-relay only)"
+install -d -m 700 -o "$ACCOUNT" -g "$ACCOUNT" "$AHOME/.ssh"
+touch "$AK"; chown "$ACCOUNT:$ACCOUNT" "$AK"; chmod 600 "$AK"
 LINE="restrict,command=\"$RELAY\" $PUB"
 grep -qxF "$LINE" "$AK" || echo "$LINE" >> "$AK"
 
@@ -116,14 +121,15 @@ check "trail verifies"                          "/usr/local/sbin/gac-daemon --ve
 check "relay installed"                         "test -x $RELAY"
 check "SSH server running"                      "systemctl is-active --quiet ssh || systemctl is-active --quiet ssh.socket"
 check "SSH settings valid"                      "sshd -t"
-check "only $ADMIN, only from $SUBNET"          "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^allowusers $ADMIN@$SUBNET'"
-check "no password sign-in over SSH"            "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^passwordauthentication no'"
+check "only signers, only from $SUBNET"         "sshd -T -C user=$ACCOUNT,host=x,addr=${SUBNET%/*} | grep -qi '^allowusers .*$ACCOUNT@$SUBNET'"
+check "no password sign-in over SSH"            "sshd -T -C user=$ACCOUNT,host=x,addr=${SUBNET%/*} | grep -qi '^passwordauthentication no'"
 check "no root sign-in over SSH"                "sshd -T | grep -qi '^permitrootlogin no'"
-check "no forwarding over SSH"                  "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^allowtcpforwarding no'"
+check "no forwarding over SSH"                  "sshd -T -C user=$ACCOUNT,host=x,addr=${SUBNET%/*} | grep -qi '^allowtcpforwarding no'"
 check "laptop key forced to the relay"          "grep -qF 'command=\"$RELAY\"' $AK"
 echo
 echo "This PC:            $(hostname) at $(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1)"
-echo "Administrator:      $ADMIN"
+echo "Key for:            $ACCOUNT ($(id -nG "$ACCOUNT" | tr ' ' '\n' | grep -E '^(trail-admins|data-owners)$' | tr '\n' ' '))"
+echo "Allowed over SSH:   $SIGNERS"
 echo "Home network:       $SUBNET ($FW)"
 echo "SSH host key fingerprint (compare on the laptop):"
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub

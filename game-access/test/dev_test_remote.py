@@ -39,7 +39,7 @@ check("unknown process is local", d.caller_origin(999, proc) == "local")
 # --- remote callers: administrator commands only; sign-in bound to origin
 class Fake(d.Service):
     def __init__(self):
-        self.cfg = {"ADMINS_GROUP": "trail-admins", "PLAYERS_GROUP": "stv-players", "GAME_NAME": "game", "SAVE_DIR": ""}
+        self.cfg = {"ADMINS_GROUP": "trail-admins", "PLAYERS_GROUP": "stv-players", "OWNERS_GROUP": "data-owners", "GAME_NAME": "game", "SAVE_DIR": ""}
         self.tokens, self.written = {}, []
     def W(self, *a, **k):
         self.written.append((a, k)); return {"event_id": "X-1"}

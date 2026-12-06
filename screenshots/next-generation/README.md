@@ -2,7 +2,7 @@
 
 [← Back to the front page](../../README.md)
 
-Captured on the home Pop!_OS PC on 6 December 2026, in the order things happened. The stand-in application is the video game *Star Trek: Voyager - Across the Unknown*; its save files stand in for regulated data. The versions shown are those installed at the time: Game Access Control 0.1.0 and Game Input Trail 0.2.0 for 1 to 12, 0.2.1 for 13 to 19, and Game Access Control 0.3.0 for 20 and 21, captured later the same day. Each image is cropped to the window that matters, and passwords being typed are hidden.
+Captured on the home Pop!_OS PC on 6 December 2026, in the order things happened. The stand-in application is the video game *Star Trek: Voyager - Across the Unknown*; its save files stand in for regulated data. The versions shown are those installed at the time: Game Access Control 0.1.0 and Game Input Trail 0.2.0 for 1 to 12, 0.2.1 for 13 to 19, Game Access Control 0.3.0 for 20 and 21, and 0.4.0 for 22 and 23, captured later the same day. Each image is cropped to the window that matters, and passwords being typed are hidden.
 
 ## Access: request, approval, signature
 
@@ -141,3 +141,17 @@ The Windows version of the admin tool, connected to the PC over SSH ("remotely o
 ![Remote events in the access trail](21-remote-in-access-trail.png)
 
 The PC's access trail records the sign-in and the signed change as "remote over SSH from 192.168.0.100", the laptop's address. The PC decides that itself, from the SSH connection, not from anything the laptop sends. The trail still verifies: 70 events, chain, sequence and anchors intact.
+
+## The data owner user group (0.4.0)
+
+### 22. An administrator can't open a data file
+
+![Administrator refused](22-administrator-refused-on-data-file.png)
+
+Signed in as the administrator, trying to approve a request to erase or overwrite save slot 02. The access service refuses: "Separation of duties: an administrator may not decide on access to data files." The refusal is recorded (POPOS1-GAC-01-000000000092).
+
+### 23. The data owner can, and the record shows who decided
+
+![Data owner's signed release in the access trail](23-data-owner-in-access-trail.png)
+
+Signed in as the data owner, towner. Read from the bottom: the request (…0090), the administrator's refused attempt (…0092), the data owner's signed release (…0095, "slot 02 unlocked until the game next closes; signed as data owner"), and the trail verified: 95 events, chain, sequence and anchors intact. Columns trimmed to fit; nothing else changed.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Development test for save-slot protection (0.2.0). NOT for the home PC: needs root, the throwaway accounts of
-dev_test.py, and an ext4 folder for the save files (pass it as the last argument; e.g. a loop-mounted image).
+"""Development test for save-slot protection (0.2.0; data owners 0.4.0). NOT for the home PC: needs root, the throwaway
+accounts of dev_test.py plus a data owner towner (member of data-owners; password in GAC_TEST_OWNER_PW), and an ext4 folder for the save files (pass it as the last argument; e.g. a loop-mounted image).
 Run:  sudo python3 test/dev_test_slots.py --i-am-on-a-test-machine /tmp/mnt
 """
 import csv, json, os, pwd, subprocess, sys, tempfile, time
+OWNER_PW = os.environ.get("GAC_TEST_OWNER_PW", "")      # 0.4.0: throwaway data-owner password, set before running
 PLAYER_PW = os.environ["GAC_TEST_PLAYER_PW"]  # throwaway test-account passwords, set before running
 ADMIN_PW = os.environ["GAC_TEST_ADMIN_PW"]
 
@@ -89,7 +90,11 @@ r = as_user("tplayer", {"cmd": "admin_change", "token": tok, "action": "release"
 check("a slot can't be released without a request", r.get("result") == "error", r)
 r = as_user("tplayer", {"cmd": "admin_change", "token": tok, "action": "release", "request_id": rid,
                         "reason": "Approved: test of erase control", "signer": "trailadmin", "password": ADMIN_PW})
-check("signed release applied", r.get("result") == "ok", r)
+check("administrator may not release a data file (0.4.0)", r.get("result") == "denied", r)
+otok = as_user("tplayer", {"cmd": "admin_login", "admin": "towner", "password": OWNER_PW}).get("token")
+r = as_user("tplayer", {"cmd": "admin_change", "token": otok, "action": "release", "request_id": rid,
+                        "reason": "Approved: test of erase control", "signer": "towner", "password": OWNER_PW})
+check("signed release by the data owner applied", r.get("result") == "ok", r)
 check("released slot can be erased", user_rm("00_GX_STV_SaveGame_0001.sav"))
 r = as_user("tplayer", {"cmd": "launch", "password": PLAYER_PW})
 st = {s["slot"]: s["state"] for s in r.get("slots", [])}

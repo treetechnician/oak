@@ -204,3 +204,39 @@ From A14 and the earlier review-report finding (12:49 report: "Events: 58" but "
 - Every record written for a remote caller now carries "remote over SSH from <address>": trail verification, wrong passwords, lockouts, separation-of-duties refusals and failed changes, in addition to sign-in, sign-out and signed changes (0.3.0).
 - The review report's integrity line states when the check was run ("checked at 12:48:44: PASSED - 57 events ..."), on the PC and on the laptop, so a later event, such as the record of the check itself, isn't read as unverified.
 - Development test: `test/dev_test_remote.py` 24 of 24 (5 new: remote wrong password, remote lockout, local wrong password unchanged, remote verification).
+
+## A16. Proposed, not built: a data owner role (user, 6 December 2026, 15:18 ET; named 15:21)
+
+The user proposes a third role group: **data owners**, the people responsible for the data files, who are neither operators (players) nor administrators. Only they would authorize an operator's access to protected data files (here, releasing a campaign save slot), remotely and with an electronic signature. Administrators would keep accounts and the system but no longer approve access to data; operators keep using the instrument and asking. This extends separation of duties from "no one approves their own access" to "the person responsible for the data decides; the people who run or administer the system don't". (Named in steps: first written as "data reviewer", then "the operators' supervisor"; the user settled on "the person responsible for the data files", written as "data owner", at 15:21.) Shown on the project page and the deck's conclusion as "Proposed next"; to be designed before it's built.
+
+## A17. Build 0.4.0: data owners (6 December 2026, from 15:27 ET)
+
+**Decisions (user, 15:27 ET):** build the data owner role now rather than describe it as proposed, so the project's title ("... with Data Owner User Group") is true; data owners decide on **data files only** (erase or overwrite of a protected save), while administrators keep deciding who may use the application.
+
+**Design:**
+- New group `data-owners` (setting `OWNERS_GROUP`), created by the installer and watched for changes made outside the tool, like the other two.
+- Data-file decisions (release, or rejection of an erase request) need a signer in `data-owners` and not in `trail-admins`; every other change needs an administrator. Refusals are recorded with the reason.
+- No one decides on their own request (unchanged; wording now covers both roles).
+- Data owners sign in to the same tools (PC and Windows); sign-ins record the role. Signatures carry their own meaning ("Approved by the data owner: ...", "Rejected by the data owner: ...") and "signed as data owner" or "signed as administrator".
+- Remote: `remote-setup.sh --account NAME` installs a laptop key for a data owner too; SSH allows administrators and data owners only.
+
+**Development tests:** `test/dev_test_owners.py` 17 of 17 (administrator refused on data files and recorded; data owner releases and rejects, recorded with the data owner's meaning; data owner refused on application access and accounts; own request refused; someone in both groups refused; remote release recorded as remote). `test/dev_test_remote.py` 24 of 24. `test/dev_test_slots.py` updated: an administrator's release is refused and the data owner's is applied (test machine only).
+
+**A16 is now built** (it was recorded as proposed at 15:18).
+
+## A18. Data owners on the real machine (6 December 2026, 15:32 to 15:40 ET; version 0.4.0)
+
+Installed with `install.sh --admin trailadmin` (service 0.4.0 started at 15:32:51; `data-owners` noted with no members), test data owner `towner` added outside the tool (recorded at 15:33:11 as "role group changed outside the access tool: added towner"). Then, from the access trail:
+
+| Event | Time | Recorded |
+| --- | --- | --- |
+| …0090 | 15:36:37 | vacation: erase or overwrite of campaign slot 02 requested (pending) |
+| …0091 | 15:37:41 | trailadmin signed in "as administrator" |
+| …0092 | 15:38:04 | trailadmin: **release refused**, "separation of duties: an administrator may not decide on access to data files" |
+| …0094 | 15:38:53 | towner signed in "as data owner" |
+| …0095 | 15:39:35 | towner: **campaign slot released for erase or overwrite**, slot 02 (vacation), signed by towner; "slot 02 unlocked until the game next closes; signed as data owner" |
+| …0096 | 15:40:06 | towner: trail verified, 95 events, chain, sequence and anchors intact |
+
+Screenshots 22 and 23 in the gallery.
+
+**Finding (for 0.4.1):** the signature dialog showed the administrator the data owner's meaning ("Approved by the data owner: ...") and asked for a reason and password before the service refused. The refusal is correct and recorded, but the tool should say before signing that only a data owner may decide, and not offer the data owner's meaning to anyone else.

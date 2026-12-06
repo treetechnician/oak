@@ -1,4 +1,4 @@
-# In-House Audit Trail
+# In-House System-Customized AI Audit Trail with Data Owner User Group
 
 *Philip Thompson · December 2026*
 
@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | ![Electronic signature](screenshots/next-generation/05-electronic-signature.png) | ![Recorded with event ID](screenshots/next-generation/06-recorded-with-event-id.png) | ![Data trail erasure](screenshots/next-generation/11-data-trail-erasure-found.png) |
 
-📸 **[All 21 screenshots of the next generation, in the order things happened](screenshots/next-generation/README.md)**, including the lockout seen by two trails, decisions in the game's own words, the AI drafts and the [printable review report](screenshots/next-generation/review-report-2026-12-06.pdf).
+📸 **[All 23 screenshots of the next generation, in the order things happened](screenshots/next-generation/README.md)**, including the lockout seen by two trails, decisions in the game's own words, the AI drafts and the [printable review report](screenshots/next-generation/review-report-2026-12-06.pdf).
 
 ## Part 1: the foundation, for the work instrument
 
@@ -61,7 +61,7 @@ Built on a home Pop!_OS PC to show what could come next. A video game (*Star Tre
 | Program | Version | What it does | Tested |
 | --- | --- | --- | --- |
 | 🔢 **[Event ID Standard](standards/EVENT-ID-STANDARD.md)** | 1.0 | One serial-numbered, hash-chained event ID for every record from every program (e.g. `POPOS1-GAC-01-000000000012`), so a missing or edited record shows. [Code registry](standards/event-id-registry.csv) | Adopted first by Game Access Control |
-| 🔐 **[Game Access Control](game-access/README.md)** | 0.3.1 | Part 11-style access to the application: player's own password at every start, group-based roles, access requests, administrator changes signed with reason and meaning, lockout after 5 wrong passwords, and campaign saves erasable only with a signed approval. Administered at the PC or remotely from a Windows laptop over SSH, with every remote change recorded as such. [Decisions](game-access/DECISIONS.md) | 32 + 26 + 24 development checks; challenge tests on the home PC |
+| 🔐 **[Game Access Control](game-access/README.md)** | 0.4.0 | Part 11-style access with three roles kept apart: operators, administrators, and a **data owner user group** who alone approve access to protected data files. Password at every start, signed changes with reason and meaning, lockout after 5 wrong passwords. Administered at the PC or remotely from a Windows laptop over SSH, with every remote change recorded as such. [Decisions](game-access/DECISIONS.md) | 32 + 26 + 24 + 17 development checks; challenge tests on the home PC |
 | 🎮 **[Game Input Trail](game-trail/README.md)** | 0.2.2 | Records the decisions made inside the application, in its own words, through a listen-only UE4SS mod, plus every save file created, overwritten or deleted, with SHA-256 fingerprints and every version kept. [Decisions](game-trail/DECISIONS.md) | Two recorded play sessions, cross-checked against the other trails |
 | 🤖 **[AI Review Summarizer](ai-review-summarizer/README.md)** | A0.2.2 | Drafts a reviewer's daily summary from a viewer export. Code computes the facts; a local model (Ollama, localhost only) only words them; every statement must cite event IDs, checked automatically. Every draft is labeled “AI-generated draft. Not a GMP record.” | 33 automated tests; a real miscount caught by the check |
 
