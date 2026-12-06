@@ -39,13 +39,22 @@ if (-not $PcAddress) {
 }
 
 Write-Host ""
-Write-Host "==> Checking the PC's identity"
+Write-Host "==> Checking the PC's identity (and that this laptop's key is accepted)"
+# Connect once with ssh itself, recording the PC's host key in a temporary file only. (ssh-keyscan for Windows
+# 9.5 can't agree a key exchange with OpenSSH 9.6, so it isn't used.) The key can only start gac-relay, which
+# ends at once because nothing is sent (-n).
 $tmp = [IO.Path]::GetTempFileName()
-# ssh-keyscan writes a comment line to stderr; Windows PowerShell 5.1 would treat that as an error, so relax for this call
 $ErrorActionPreference = "Continue"
-& $keyscan -t ed25519 $PcAddress 2>$null | Where-Object { $_ -is [string] -and $_ -notlike "#*" } | Set-Content -Encoding ascii $tmp
+$out = & $ssh -n -T -i $key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$tmp" `
+       -o ConnectTimeout=10 "$Admin@$PcAddress" 2>&1 | ForEach-Object { "$_" }
+$code = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
-if ((Get-Item $tmp).Length -eq 0) { throw "No answer from $PcAddress on port 22. Is the PC on, and on the same network?" }
+if ((Get-Item $tmp).Length -eq 0) { throw "No answer from $PcAddress on port 22. Is the PC on, and on the same network?`n$($out -join "`n")" }
+if ($code -ne 0) {
+    Write-Host "The PC answered but didn't accept this laptop's key:" -ForegroundColor Yellow
+    $out | ForEach-Object { Write-Host "  $_" }
+    Write-Host "Check that remote-setup.sh was run on the PC with this laptop's gac-admin-laptop-key.pub."
+}
 Write-Host "The PC at $PcAddress says its fingerprint is:"
 & $keygen -lf $tmp
 $answer = Read-Host "Is that the same fingerprint the PC printed at the end of remote-setup.sh? (yes/no)"
