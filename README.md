@@ -11,6 +11,7 @@
 - **The problem.** An audit trail is the lasting record of who did what to regulated data, and when. A CentOS-based lab instrument kept none: its vendor provides no audit trail, and an earlier in-house attempt lost its records to default log settings.
 - **The foundation.** The operating system's own audit records, a daily archive that is never deleted, a manifest with copies kept elsewhere, and a read-only viewer for reviewers. No vendor software changed, no new servers. Built on Linux, then rebuilt for Windows in a day.
 - **The next generation.** Four programs prototyped at home, with a video game standing in for a lab application: one event ID standard, Part 11-style access control with electronic signatures, a data trail of decisions and saved files, and AI-drafted review summaries checked by code.
+- **Across operating systems.** Users and data access on **Linux** (Pop!_OS) are administered from **Windows** over SSH, in real time: the data owner can sign off a protected data file from Windows, and Linux records the change as made remotely, with its address.
 - **The proof.** Each program was tested by deliberately doing the wrong thing, then checking that the trail caught it. Every decision, test and failure was logged as it happened.
 
 ## Tested by trying to break it
@@ -54,14 +55,14 @@
 
 ## Part 2: the next generation, prototyped at home
 
-Built on a home Pop!_OS PC to show what could come next. A video game (*Star Trek: Voyager - Across the Unknown*) plays the part of a lab application, and its save files play the part of regulated data: safe to break, real enough to test. Home and test data only. Each program keeps a `DECISIONS.md`, a contemporaneous record of every decision, test and failure.
+Built at home on Linux (Pop!_OS), administered from Windows 11, to show what could come next. A video game (*Star Trek: Voyager - Across the Unknown*) plays the part of a lab application, and its save files play the part of regulated data: safe to break, real enough to test. Home and test data only. Each program keeps a `DECISIONS.md`, a contemporaneous record of every decision, test and failure.
 
 ![How the next generation fits together](overview/architecture.png)
 
 | Program | Version | What it does | Tested |
 | --- | --- | --- | --- |
 | 🔢 **[Event ID Standard](standards/EVENT-ID-STANDARD.md)** | 1.0 | One serial-numbered, hash-chained event ID for every record from every program (e.g. `POPOS1-GAC-01-000000000012`), so a missing or edited record shows. [Code registry](standards/event-id-registry.csv) | Adopted first by Game Access Control |
-| 🔐 **[Game Access Control](game-access/README.md)** | 0.4.0 | Part 11-style access with three roles kept apart: operators, administrators, and a **data owner user group** who alone approve access to protected data files. Password at every start, signed changes with reason and meaning, lockout after 5 wrong passwords. Administered at the PC or remotely from a Windows laptop over SSH, with every remote change recorded as such. [Decisions](game-access/DECISIONS.md) | 32 + 26 + 24 + 17 development checks; challenge tests on the home PC |
+| 🔐 **[Game Access Control](game-access/README.md)** | 0.4.0 | Part 11-style access with three roles kept apart: operators, administrators, and a **data owner user group** who alone approve access to protected data files. Password at every start, signed changes with reason and meaning, lockout after 5 wrong passwords. Administered on Linux, or from Windows over SSH, with every remote change recorded as such. [Decisions](game-access/DECISIONS.md) | 32 + 26 + 24 + 17 development checks; challenge tests on Linux and from Windows |
 | 🎮 **[Game Input Trail](game-trail/README.md)** | 0.2.2 | Records the decisions made inside the application, in its own words, through a listen-only UE4SS mod, plus every save file created, overwritten or deleted, with SHA-256 fingerprints and every version kept. [Decisions](game-trail/DECISIONS.md) | Two recorded play sessions, cross-checked against the other trails |
 | 🤖 **[AI Review Summarizer](ai-review-summarizer/README.md)** | A0.2.2 | Drafts a reviewer's daily summary from a viewer export. Code computes the facts; a local model (Ollama, localhost only) only words them; every statement must cite event IDs, checked automatically. Every draft is labeled “AI-generated draft. Not a GMP record.” | 33 automated tests; a real miscount caught by the check |
 

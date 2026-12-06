@@ -59,6 +59,17 @@
   .spot .record .hl .v { font-size:19px; }
   .spot img { width:100%; border-radius:10px; border:1px solid #444; display:block; }
   .new { font-size:11px; font-weight:800; letter-spacing:1.4px; background:#fff; color:var(--ink); border-radius:5px; padding:2px 7px; align-self:flex-start; }
+  .bridge { display:grid; grid-template-columns:1fr auto 1fr; align-items:stretch; gap:0; }
+  .bridge .m { border:2px solid #fff; border-radius:14px; padding:14px 18px; }
+  .bridge .m .os { font-size:12px; font-weight:800; letter-spacing:1.6px; color:#bdbdbd; }
+  .bridge .m b { display:block; font-size:24px; color:#fff; margin:2px 0; }
+  .bridge .m span { font-size:14px; color:#cfcfcf; }
+  .bridge .m.pc { background:#fff; color:#111; } .bridge .m.pc b { color:#111; } .bridge .m.pc .os, .bridge .m.pc span { color:#444; }
+  .bridge .link { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:0 16px; min-width:190px; }
+  .bridge .link .ln { width:100%; height:0; border-top:3px dashed #fff; position:relative; margin:8px 0; }
+  .bridge .link .ln::after { content:""; position:absolute; right:-2px; top:-9px; border:7px solid transparent; border-left:11px solid #fff; }
+  .bridge .link b { font-size:15px; color:#fff; } .bridge .link span { font-size:12px; color:#bdbdbd; text-align:center; }
+  @media (max-width: 700px) { .bridge { grid-template-columns:1fr; } .bridge .link { padding:10px 0; } }
   @media (max-width: 900px) { .spot { grid-template-columns:1fr; } }
   .steps { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; counter-reset:st; }
   .steps div { border:1.5px solid #fff; border-radius:12px; padding:14px 16px; position:relative; }
@@ -123,8 +134,13 @@
 
   <section class="tile dark w4 stage">
     <span class="new">NEW · 0.3</span>
-    <p class="eyebrow">Remote user administration</p>
-    <h2 class="lead" style="color:#fff">Authorize access to protected data from another computer, in real time. The record says who, when, why and from where.</h2>
+    <p class="eyebrow">Remote user administration · across operating systems</p>
+    <h2 class="lead" style="color:#fff">From Windows, authorize access to protected data on Linux, in real time. The record says who, when, why and from where.</h2>
+    <div class="bridge" aria-label="Windows connects over SSH to Linux">
+      <div class="m"><div class="os">WINDOWS 11</div><b>Where you sign</b><span>A windowed admin app: approve, reject, revoke. Holds one key and keeps no records.</span></div>
+      <div class="link"><b>SSH</b><div class="ln"></div><span>key-only · home network only · one command allowed</span></div>
+      <div class="m pc"><div class="os">LINUX · POP!_OS</div><b>Where the data lives</b><span>The access service, the data files and the trails. It checks the password and signature, applies the change, and records it as remote.</span></div>
+    </div>
     <div class="spot">
       <div style="display:flex;flex-direction:column;gap:14px">
         <div class="record" aria-label="A real remote record from the access trail">
@@ -133,22 +149,21 @@
           <div class="f"><div class="k">Who</div><div class="v">trailadmin, signed</div></div>
           <div class="f"><div class="k">Did</div><div class="v">Revoked access</div></div>
           <div class="f"><div class="k">To</div><div class="v">tplayer</div></div>
-          <div class="f hl"><div class="k">From</div><div class="v">remote over SSH from 192.168.0.100</div></div>
+          <div class="f hl"><div class="k">From</div><div class="v">remote over SSH from 192.168.0.100 (Windows)</div></div>
         </div>
         <ul style="color:#e6e6e6;margin:0">
-          <li>Windows laptop to Linux PC, over SSH; key-only, home network only</li>
-          <li>The laptop's key can run one relay, nothing else</li>
-          <li>Same sign-in, signatures and lockout as at the PC</li>
-          <li>The PC decides "remote", never the laptop</li>
+                    <li>The Windows key can run one relay, nothing else</li>
+          <li>Same sign-in, signatures and lockout as on Linux itself</li>
+          <li>Linux decides "remote", never Windows</li>
           <li>Access to data files: only a data owner may sign; administrators can't</li>
         </ul>
       </div>
       <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md" style="text-decoration:none">
-        <img src="screenshots/next-generation/20-remote-signed-change.png" alt="The Windows admin tool signing a change on the PC over SSH">
-        <p class="muted" style="margin-top:8px;color:#cfcfcf;font-size:14px">The Windows admin tool, signing a change on the PC.</p>
+        <img src="screenshots/next-generation/20-remote-signed-change.png" alt="The Windows admin app signing a change on Linux over SSH">
+        <p class="muted" style="margin-top:8px;color:#cfcfcf;font-size:14px">On Windows: the admin app, signing a change on Linux.</p>
       </a>
     </div>
-    <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md"><img src="screenshots/next-generation/21-remote-in-access-trail.png" alt="Access trail rows marked remote over SSH" style="width:100%;border-radius:10px;border:1px solid #444"></a>
+    <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md"><img src="screenshots/next-generation/21-remote-in-access-trail.png" alt="The access trail on Linux, with rows marked remote over SSH from Windows" style="width:100%;border-radius:10px;border:1px solid #444"></a>
   </section>
 
   <a class="tile shot w2" href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md">
@@ -172,7 +187,7 @@
     <img src="screenshots/4%20Custom%20date%20range%20%28cropped%29.png" alt="The audit trail viewer" style="width:100%;border-radius:10px;border:1px solid var(--line);margin-top:6px">
   </section>
   <a class="tile" href="https://github.com/treetechnician/oak/blob/main/standards/EVENT-ID-STANDARD.md"><span class="tag">1.0</span><h2>Event IDs</h2><p class="muted">One gapless, chained number on every record.</p></a>
-  <a class="tile" href="https://github.com/treetechnician/oak/blob/main/game-access/README.md"><span class="tag">0.4.0</span><h2>Access control</h2><p class="muted">Signed approvals, lockout, remote admin; data owners alone approve data files.</p></a>
+  <a class="tile" href="https://github.com/treetechnician/oak/blob/main/game-access/README.md"><span class="tag">0.4.0</span><h2>Access control</h2><p class="muted">Signed approvals, lockout, remote admin from Windows to Linux; data owners alone approve data files.</p></a>
   <a class="tile" href="https://github.com/treetechnician/oak/blob/main/game-trail/README.md"><span class="tag">0.2.2</span><h2>Data trail</h2><p class="muted">Decisions in the app's own words; every version kept for the data owner.</p></a>
   <a class="tile" href="https://github.com/treetechnician/oak/blob/main/ai-review-summarizer/README.md"><span class="tag">A0.2.2</span><h2>AI review drafts</h2><p class="muted">A daily summary for the data owner: code finds the facts, a local model words them, citations checked.</p></a>
 
@@ -184,12 +199,12 @@
 
   <section class="tile dark w4 stage">
     <p class="eyebrow">The conclusion</p>
-    <h2 class="lead" style="color:#fff">The data owner, on one computer, can unlock a protected data file on another, in real time, for the user who asked, and every step is signed and on the record.</h2>
+    <h2 class="lead" style="color:#fff">The data owner, on Windows, can unlock a protected data file on Linux, in real time, for the user who asked, and every step is signed and on the record.</h2>
     <div class="steps">
-      <div><b>The user asks</b><span>at their own computer, with a reason. The data file stays locked.</span></div>
-      <div><b>The data owner decides</b><span>at the PC or from another computer over SSH: approve or reject, signed with reason and meaning.</span></div>
-      <div><b>The file opens</b><span>on their computer within seconds, until they finish. Every other protected file stays locked.</span></div>
-      <div><b>The record proves it</b><span>who asked, who signed, when, why and from where; the SSH sign-in in a second trail.</span></div>
+      <div><b>The user asks</b><span>on Linux, with a reason. The data file stays locked.</span></div>
+      <div><b>The data owner decides</b><span>on Linux, or from Windows over SSH: approve or reject, signed with reason and meaning.</span></div>
+      <div><b>The file opens</b><span>on Linux within seconds, until they finish. Every other protected file stays locked.</span></div>
+      <div><b>The record proves it</b><span>who asked, who signed, when, why and from where; including "remote over SSH" from Windows; the SSH sign-in in a second trail.</span></div>
     </div>
     <p class="eyebrow" style="margin-top:6px">Three roles, kept apart · new in 0.4</p>
     <h2 style="color:#fff;font-size:21px">The decision belongs to the data owner: the person responsible for the data, not the one who runs the instrument or administers the system.</h2>
@@ -206,7 +221,7 @@
       <tr style="border-top:1px solid #444"><td style="padding:8px;font-family:ui-monospace,Menlo,Consolas,monospace">…0095</td><td style="padding:8px">15:39:35</td><td style="padding:8px">towner</td><td style="padding:8px"><b>slot 02 released</b>, signed by towner · "unlocked until the game next closes; signed as data owner"</td></tr>
       <tr style="border-top:1px solid #444"><td style="padding:8px;font-family:ui-monospace,Menlo,Consolas,monospace">…0096</td><td style="padding:8px">15:40:06</td><td style="padding:8px">towner</td><td style="padding:8px">trail verified · 95 events, chain, sequence and anchors intact</td></tr>
     </table></div>
-    <p class="muted" style="color:#cfcfcf;font-size:13px">Event IDs POPOS1-GAC-01-0000000000xx, copied from the access trail. <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md" style="color:#fff">See the screenshots</a>.</p>
+    <p class="muted" style="color:#cfcfcf;font-size:13px">Event IDs POPOS1-GAC-01-0000000000xx, copied from the access trail. <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md" style="color:#fff">See the screenshots</a>. This release was signed on Linux; the same signed sign-in from Windows was proven at 14:20 (…0069, …0070), and the data owner route over SSH passes the development tests.</p>
 
     <p class="muted" style="color:#cfcfcf">Shown here on a home prototype, with game saves standing in for regulated data files. The same pattern fits a lab: data stays locked on the instrument, and access is granted, remotely and on the record, only when its data owner signs for it.</p>
   </section>
