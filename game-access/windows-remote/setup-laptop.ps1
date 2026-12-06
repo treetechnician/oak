@@ -41,7 +41,10 @@ if (-not $PcAddress) {
 Write-Host ""
 Write-Host "==> Checking the PC's identity"
 $tmp = [IO.Path]::GetTempFileName()
-& $keyscan -t ed25519 $PcAddress 2>$null | Set-Content -Encoding ascii $tmp
+# ssh-keyscan writes a comment line to stderr; Windows PowerShell 5.1 would treat that as an error, so relax for this call
+$ErrorActionPreference = "Continue"
+& $keyscan -t ed25519 $PcAddress 2>$null | Where-Object { $_ -is [string] -and $_ -notlike "#*" } | Set-Content -Encoding ascii $tmp
+$ErrorActionPreference = "Stop"
 if ((Get-Item $tmp).Length -eq 0) { throw "No answer from $PcAddress on port 22. Is the PC on, and on the same network?" }
 Write-Host "The PC at $PcAddress says its fingerprint is:"
 & $keygen -lf $tmp

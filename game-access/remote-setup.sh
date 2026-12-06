@@ -13,7 +13,7 @@
 #   * prints this PC's address and SSH host key fingerprint, to check on the laptop.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-CONF=/etc/game-access/game-access.conf
+CONF=/etc/game-access.conf
 SSHD_DROPIN=/etc/ssh/sshd_config.d/10-game-access-remote.conf
 RELAY=/usr/local/bin/gac-relay
 KEY="" SUBNET="" REMOVE=0
@@ -86,6 +86,7 @@ PermitTunnel no
 PermitUserEnvironment no
 CONFEOF
 chmod 644 "$SSHD_DROPIN"
+install -d -m 755 /run/sshd      # made by the ssh service when it starts; sshd -t needs it now
 sshd -t
 
 echo "==> Laptop key for $ADMIN (runs gac-relay only)"
@@ -117,7 +118,7 @@ check "SSH server running"                      "systemctl is-active --quiet ssh
 check "SSH settings valid"                      "sshd -t"
 check "only $ADMIN, only from $SUBNET"          "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^allowusers $ADMIN@$SUBNET'"
 check "no password sign-in over SSH"            "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^passwordauthentication no'"
-check "no root sign-in over SSH"                "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^permitrootlogin no'"
+check "no root sign-in over SSH"                "sshd -T | grep -qi '^permitrootlogin no'"
 check "no forwarding over SSH"                  "sshd -T -C user=$ADMIN,host=x,addr=${SUBNET%/*} | grep -qi '^allowtcpforwarding no'"
 check "laptop key forced to the relay"          "grep -qF 'command=\"$RELAY\"' $AK"
 echo
