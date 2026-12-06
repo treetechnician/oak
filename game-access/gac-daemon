@@ -1,0 +1,827 @@
+#!/usr/bin/env python3
+"""gac-daemon - Game Access Control 0.2.1 (root service).
+
+Part 11-style access control for launching one game, with an audit trail that follows the project's
+Event ID Standard 1.0 (event IDs, gapless sequence, SHA-256 hash chain, anchors).
+
+The daemon is the only writer of the access trail. Clients talk to it over a local socket:
+  * gac-gate (run by Steam before the game): the player's own password at every start, group check,
+    lockout, and access requests;
+  * gac-admin (administrator tool): sign-in, user list, pending requests, the trail, and signed changes
+    (grant, suspend, restore, revoke, reject, clear lockout), each with a reason and the administrator's
+    password (electronic signature: name, date and time, meaning).
+It also watches for the game starting without passing the gate (stopped or recorded, per ENFORCE), and for
+changes to the two role groups made outside the tool.
+
+Save protection (0.2.0): campaign save slots are locked (Linux immutable flag) whenever they aren't in use. At
+the gate the player checks out one campaign slot for the session (or none, for Q Trials); it is locked again
+when the game closes. Erasing or overwriting any other campaign slot needs a request and a signed approval,
+which releases that slot until the game next closes. Erasure of the checked-out slot itself is detected and
+recorded (it can't be told apart from normal saving while it happens). A new campaign started in an empty slot
+without a checkout is allowed; if it is erased in the same session that is allowed too, and recorded (0.2.1).
+
+  sudo gac-daemon --verify      check the hash chain, sequence and anchors, then exit
+"""
+
+import csv
+import ctypes
+import ctypes.util
+import datetime as dt
+import grp
+import hashlib
+import io
+import json
+import os
+import pwd
+import secrets
+import signal
+import socket
+import socketserver
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+VERSION = "0.2.1"
+CONF = "/etc/game-access.conf"
+CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
+APP = ["time_local", "full_name", "request_id", "reason", "signer", "signer_name", "meaning", "detail"]
+HEADER = CORE + APP
+DONE = {"grant": "access granted", "suspend": "access suspended", "restore": "access restored",
+        "revoke": "access revoked", "reject": "access request rejected", "unlock": "lockout cleared",
+        "release": "campaign slot released for erase or overwrite"}
+MEANINGS = {
+    "grant": "Approved: grant access to the game",
+    "suspend": "Approved: suspend access to the game",
+    "restore": "Approved: restore access to the game",
+    "revoke": "Approved: revoke access to the game",
+    "reject": "Rejected: access request",
+    "unlock": "Approved: clear lockout",
+    "release": "Approved: release campaign save slot for erase or overwrite",
+}
+TOKEN_IDLE_S = 15 * 60
+
+
+# ------------------------------------------------------------------ configuration
+def load_config(path=CONF):
+    cfg = {"GAME_NAME": "game", "GAME_EXE_MATCH": "", "PLAYERS_GROUP": "stv-players", "ADMINS_GROUP": "trail-admins",
+           "TRAIL_DIR": "/var/log/game-access", "STATE_DIR": "/var/lib/game-access", "SOCKET": "/run/game-access/gac.sock",
+           "ANCHOR_DIR": "", "ANCHOR_OWNER": "", "SOURCE": "POPOS1-GAC-01", "MAX_FAILURES": "5",
+           "FAILURE_WINDOW_MIN": "15", "LOCKOUT_MIN": "15", "GRANT_WINDOW_S": "180", "ENFORCE": "stop",
+           "PAM_SERVICE": "game-access", "SAVE_DIR": "", "CAMPAIGN_SLOTS": "00,01,02"}
+    if os.path.exists(path):
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    cfg[k.strip()] = v.strip().strip('"')
+    return cfg
+
+
+# ------------------------------------------------------------------ PAM (system password check), standard library only
+PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON = 1, 2
+
+
+class PamMessage(ctypes.Structure):
+    _fields_ = [("msg_style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+
+
+class PamResponse(ctypes.Structure):
+    _fields_ = [("resp", ctypes.c_void_p), ("resp_retcode", ctypes.c_int)]
+
+
+CONV_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(PamMessage)),
+                             ctypes.POINTER(ctypes.POINTER(PamResponse)), ctypes.c_void_p)
+
+
+class PamConv(ctypes.Structure):
+    _fields_ = [("conv", CONV_FUNC), ("appdata_ptr", ctypes.c_void_p)]
+
+
+_libpam = ctypes.CDLL(ctypes.util.find_library("pam") or "libpam.so.0")
+_libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+_libc.calloc.restype = ctypes.c_void_p
+_libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
+_libc.strdup.restype = ctypes.c_void_p
+_libc.strdup.argtypes = [ctypes.c_char_p]
+_libpam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(PamConv), ctypes.POINTER(ctypes.c_void_p)]
+_libpam.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_libpam.pam_acct_mgmt.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_libpam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+
+def pam_check(user, password, service):
+    """True if the system accepts this account's password (and the account is usable)."""
+    secret = password.encode()
+
+    @CONV_FUNC
+    def conv(n, messages, response, _data):
+        block = _libc.calloc(n, ctypes.sizeof(PamResponse))
+        replies = ctypes.cast(block, ctypes.POINTER(PamResponse))
+        for i in range(n):
+            if messages[i].contents.msg_style in (PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON):
+                replies[i].resp = _libc.strdup(secret)
+                replies[i].resp_retcode = 0
+        response[0] = replies
+        return 0
+
+    handle = ctypes.c_void_p()
+    conversation = PamConv(conv, None)
+    rv = _libpam.pam_start(service.encode(), user.encode(), ctypes.byref(conversation), ctypes.byref(handle))
+    if rv != 0:
+        return False
+    rv = _libpam.pam_authenticate(handle, 0)
+    if rv == 0:
+        rv = _libpam.pam_acct_mgmt(handle, 0)
+    _libpam.pam_end(handle, rv)
+    return rv == 0
+
+
+# ------------------------------------------------------------------ trail
+def escape(value):
+    return (str(value).replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r"))
+
+
+def chain_text(row):
+    """Event ID Standard 1.0, section 6: core fields 1-9 then application fields, tab-joined."""
+    return "\t".join(escape(row.get(k, "")) for k in CORE[:9] + APP)
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def full_name(user):
+    try:
+        return pwd.getpwnam(user).pw_gecos.split(",")[0] or user
+    except KeyError:
+        return user
+
+
+def members(group):
+    try:
+        g = grp.getgrnam(group)
+    except KeyError:
+        return set()
+    users = set(g.gr_mem)
+    users |= {p.pw_name for p in pwd.getpwall() if p.pw_gid == g.gr_gid}
+    return users
+
+
+def stat_regular(path):
+    import stat as _stat
+    return _stat.S_ISREG(os.lstat(path).st_mode)
+
+
+def read_rows(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return [r for r in csv.DictReader(fh) if r.get("event_id")]
+
+
+class Trail:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.lock = threading.RLock()
+        self.path = os.path.join(cfg["TRAIL_DIR"], "access-trail.csv")
+        self.state_path = os.path.join(cfg["STATE_DIR"], "state.json")
+        os.makedirs(cfg["TRAIL_DIR"], exist_ok=True)
+        os.makedirs(cfg["STATE_DIR"], mode=0o700, exist_ok=True)
+        self.state = self.load_state()
+        self.reconcile()
+
+    # -- state
+    def load_state(self):
+        try:
+            with open(self.state_path) as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return {"seq": 0, "last_hash": "", "genesis": "", "requests": {}, "failures": {}, "locked_until": {},
+                    "status": {}, "groups": {}, "next_request": 1}
+
+    def save_state(self):
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(self.state, fh, indent=1)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, self.state_path)
+
+    def rows(self):
+        return read_rows(self.path)
+
+    def reconcile(self):
+        """The trail is authoritative: bring the state's sequence and last hash in line with it."""
+        notes = []
+        if os.path.exists(self.path) and os.path.getsize(self.path):
+            with open(self.path, "rb") as fh:
+                fh.seek(-1, 2)
+                if fh.read(1) != b"\n":
+                    with open(self.path, "a") as out:
+                        out.write("\n")
+                    notes.append("the last record was not completely written (incomplete line left in place)")
+        rows = self.rows()
+        good = [r for r in rows if r.get("hash") and r["event_id"].startswith(self.cfg["SOURCE"] + "-")]
+        if good:
+            last = good[-1]
+            seq = int(last["event_id"].rsplit("-", 1)[1])
+            if seq != self.state["seq"] or last["hash"] != self.state["last_hash"]:
+                notes.append(f"state file differed from the trail (state {self.state['seq']}, trail {seq}); trail used")
+                self.state["seq"], self.state["last_hash"] = seq, last["hash"]
+            if not self.state.get("genesis"):
+                self.state["genesis"] = good[0].get("detail", "").split("genesis text: ", 1)[-1]
+        if not os.path.exists(self.path):
+            with open(self.path, "w", newline="", encoding="utf-8") as fh:
+                csv.writer(fh).writerow(HEADER)
+        self.fix_permissions()
+        if not self.state["seq"]:
+            now = dt.datetime.now(dt.timezone.utc)
+            genesis = f"GENESIS\t{self.cfg['SOURCE']}\t{now:%Y-%m-%dT%H:%M:%S.}{now.microsecond // 1000:03d}Z"
+            self.state["genesis"], self.state["last_hash"] = genesis, sha(genesis)
+            self.write("system", "trail started", self.cfg["SOURCE"], "success",
+                       detail=f"Game Access Control {VERSION}; genesis text: {genesis.replace(chr(9), ' ')}")
+        for note in notes:
+            self.write("system", "trail check at start", self.path, "warning", detail=note)
+
+    def fix_permissions(self):
+        try:
+            gid = grp.getgrnam(self.cfg["ADMINS_GROUP"]).gr_gid
+        except KeyError:
+            gid = 0
+        for path, mode in ((self.cfg["TRAIL_DIR"], 0o750), (self.path, 0o640)):
+            try:
+                os.chown(path, 0, gid)
+                os.chmod(path, mode)
+            except OSError:
+                pass
+
+    # -- writing
+    def write(self, person, action, obj, result, source_ref="", **app):
+        with self.lock:
+            seq = self.state["seq"] + 1
+            now = dt.datetime.now().astimezone()
+            utc = now.astimezone(dt.timezone.utc)
+            off = now.strftime("%z")
+            row = {"event_id": f"{self.cfg['SOURCE']}-{seq:012d}",
+                   "time_utc": f"{utc:%Y-%m-%dT%H:%M:%S.}{utc.microsecond // 1000:03d}Z",
+                   "utc_offset": f"{off[:3]}:{off[3:]}", "person": person, "action": action, "object": obj,
+                   "result": result, "source_ref": source_ref, "prev_hash": self.state["last_hash"],
+                   "time_local": f"{now:%Y-%m-%d %H:%M:%S %Z}", "full_name": full_name(person) if person != "system" else "",
+                   "request_id": "", "reason": "", "signer": "", "signer_name": "", "meaning": "", "detail": ""}
+            row.update({k: str(v) for k, v in app.items()})
+            row["hash"] = sha(chain_text(row))
+            buf = io.StringIO()
+            csv.writer(buf).writerow([row[k] for k in HEADER])
+            with open(self.path, "a", newline="", encoding="utf-8") as fh:
+                fh.write(buf.getvalue())
+                fh.flush()
+                os.fsync(fh.fileno())
+            self.state["seq"], self.state["last_hash"] = seq, row["hash"]
+            self.save_state()
+            self.anchor(row)
+            return row
+
+    def anchor(self, row):
+        """Record the newest event ID and hash outside the chain (Standard section 6), in the archive and a copy."""
+        line = f"{row['time_utc']}\t{row['event_id']}\t{row['hash']}\n"
+        with open(os.path.join(self.cfg["TRAIL_DIR"], "anchors.txt"), "a") as fh:
+            fh.write(line)
+        folder = self.cfg.get("ANCHOR_DIR")
+        if folder:
+            try:
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, f"access-anchor_{row['time_utc'][:10]}.txt")
+                with open(path, "a") as fh:
+                    fh.write(line)
+                owner = self.cfg.get("ANCHOR_OWNER")
+                if owner:
+                    p = pwd.getpwnam(owner)
+                    os.chown(folder, p.pw_uid, p.pw_gid)
+                    os.chown(path, p.pw_uid, p.pw_gid)
+                    os.chmod(path, 0o444)
+            except OSError:
+                pass
+
+
+def verify(cfg, trail_rows=None):
+    """Check every hash, the chain, the sequence and the anchors. Returns (ok, list of findings, count)."""
+    path = os.path.join(cfg["TRAIL_DIR"], "access-trail.csv")
+    rows = trail_rows if trail_rows is not None else read_rows(path)
+    findings, prev, expect = [], None, 1
+    for r in rows:
+        eid = r["event_id"]
+        seq = int(eid.rsplit("-", 1)[1])
+        if seq != expect:
+            findings.append(f"{eid}: sequence gap or repeat (expected {expect})")
+        expect = seq + 1
+        if sha(chain_text(r)) != r["hash"]:
+            findings.append(f"{eid}: content does not match its fingerprint (edited after it was written)")
+        if prev is None:
+            genesis = r.get("detail", "").split("genesis text: ", 1)[-1].replace(" ", "\t", 2)
+            if sha(genesis) != r["prev_hash"]:
+                findings.append(f"{eid}: first event does not start from the recorded genesis text")
+        elif r["prev_hash"] != prev:
+            findings.append(f"{eid}: chain broken (previous fingerprint does not match)")
+        prev = r["hash"]
+    anchors = os.path.join(cfg["TRAIL_DIR"], "anchors.txt")
+    if rows and os.path.exists(anchors):
+        with open(anchors) as fh:
+            lines = [l.split("\t") for l in fh.read().splitlines() if l.strip()]
+        known = {r["event_id"]: r["hash"] for r in rows}
+        for _, eid, h in lines:
+            if eid not in known:
+                findings.append(f"anchor lists {eid}, which is missing from the trail (events removed?)")
+            elif known[eid] != h:
+                findings.append(f"anchor fingerprint for {eid} does not match the trail")
+    return (not findings), findings, len(rows)
+
+
+# ------------------------------------------------------------------ the service
+class Service:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.trail = Trail(cfg)
+        self.st = self.trail.state
+        self.grants = {}          # uid -> time the gate allowed a launch
+        self.sessions = {}        # uid -> set of authorized game pids
+        self.tokens = {}          # token -> {"admin", "caller", "last"}
+        self.seen = set()         # game pids already handled
+        self.checkout_at = 0      # when a slot was last checked out (re-locked if the game never starts)
+        self.session_start, self.seen_files = {}, {}   # campaign slot files at game start, and seen during the game
+        for key, empty in (("slot_state", {}), ("released", {}), ("checkout_files", {})):
+            self.st.setdefault(key, empty)
+        self.check_groups()
+
+    # -- campaign save slots
+    def slots(self):
+        return [x.strip() for x in self.cfg["CAMPAIGN_SLOTS"].split(",") if x.strip()]
+
+    def slot_files(self, slot):
+        folder = self.cfg["SAVE_DIR"]
+        if not folder or not os.path.isdir(folder):
+            return []
+        out = []
+        for name in sorted(os.listdir(folder)):
+            if name.startswith(f"{slot}_") and name.endswith(".sav"):
+                path = os.path.join(folder, name)
+                try:
+                    if stat_regular(path):
+                        out.append(path)
+                except OSError:
+                    pass
+        return out
+
+    def set_lock(self, slot, on):
+        """Set or clear the immutable flag on every file of a slot. Returns (count, errors)."""
+        files, errors = self.slot_files(slot), []
+        for path in files:
+            r = subprocess.run(["chattr", "+i" if on else "-i", path], capture_output=True, text=True)
+            if r.returncode:
+                errors.append(f"{os.path.basename(path)}: {r.stderr.strip()}")
+        return len(files), errors
+
+    def slot_overview(self):
+        out = []
+        for slot in self.slots():
+            files = self.slot_files(slot)
+            last = max((os.lstat(f).st_mtime for f in files), default=0)
+            out.append({"slot": slot, "files": len(files),
+                        "last_saved": dt.datetime.fromtimestamp(last).strftime("%Y-%m-%d %H:%M") if last else "",
+                        "state": self.st["slot_state"].get(slot, "locked"),
+                        "release": self.st["released"].get(slot, "")})
+        return out
+
+    def lock_all(self, why):
+        if not self.cfg["SAVE_DIR"]:
+            return
+        parts, errors = [], []
+        for slot in self.slots():
+            n, err = self.set_lock(slot, True)
+            self.st["slot_state"][slot] = "locked"
+            parts.append(f"{slot} ({n} file{'s' if n != 1 else ''})")
+            errors += err
+        self.st["released"] = {}
+        self.trail.save_state()
+        self.W("system", "campaign save slots locked", self.cfg["SAVE_DIR"], "failed" if errors else "success",
+               detail=f"{why}; slots {', '.join(parts)}" + (f"; errors: {'; '.join(errors)}" if errors else ""))
+
+    def slot_session_end(self, user):
+        """When the game closes: check the checked-out and released slots, then lock everything again."""
+        for slot, snap in list(self.st["checkout_files"].items()):
+            now = {os.path.basename(f) for f in self.slot_files(slot)}
+            gone = sorted(set(snap) - now)
+            rid = self.st["released"].get(slot, "")
+            older = [g for g in gone if not g.endswith(("_SaveGame_0000.sav", "_SaveGamePlayer_0000.sav"))]
+            if older and not rid:
+                self.W(user, "campaign slot erased while checked out, without an approved request", f"slot {slot}",
+                       "warning", detail=f"missing after the session: {', '.join(gone)}; earlier versions are kept by the "
+                                         f"game trail's save versioning")
+        for slot in self.slots():
+            if slot in self.st["checkout_files"] or slot in self.st["released"] or slot not in self.session_start:
+                continue
+            start = set(self.session_start.get(slot, []))
+            now = {os.path.basename(f) for f in self.slot_files(slot)}
+            created = self.seen_files.get(slot, set()) - start
+            if not start and created and not now:
+                self.W(user, "campaign created and erased in the same session", f"slot {slot}", "allowed",
+                       detail=f"new campaign in an empty slot, erased before the game closed (allowed: not yet kept); "
+                              f"files seen: {', '.join(sorted(created))}")
+            elif not start and now:
+                self.W(user, "new campaign created in an empty slot", f"slot {slot}", "success",
+                       detail=f"{len(now)} file(s); locked now that the game has closed")
+        self.session_start, self.seen_files = {}, {}
+        for slot, rid in list(self.st["released"].items()):
+            self.W(user, "released campaign slot closed", f"slot {slot}", "success", request_id=rid,
+                   detail=f"files now: {len(self.slot_files(slot))}")
+        self.st["checkout_files"] = {}
+        self.checkout_at = 0
+        self.lock_all(f"game closed ({user})" if user != "system" else "checked-out slot not used within the time allowed")
+
+    # -- helpers
+    def W(self, *a, **k):
+        return self.trail.write(*a, **k)
+
+    def status_of(self, user):
+        if user in members(self.cfg["PLAYERS_GROUP"]):
+            return "active"
+        return self.st["status"].get(user, "no access")
+
+    def locked(self, user):
+        until = self.st["locked_until"].get(user, 0)
+        return until if until > time.time() else 0
+
+    def fail(self, user, context):
+        now = time.time()
+        window = float(self.cfg["FAILURE_WINDOW_MIN"]) * 60
+        fails = [t for t in self.st["failures"].get(user, []) if now - t < window] + [now]
+        self.st["failures"][user] = fails
+        left = int(self.cfg["MAX_FAILURES"]) - len(fails)
+        self.W(user, f"{context} refused", user, "failed", detail=f"wrong password ({len(fails)} of {self.cfg['MAX_FAILURES']})")
+        if left <= 0:
+            until = now + float(self.cfg["LOCKOUT_MIN"]) * 60
+            self.st["locked_until"][user] = until
+            self.st["failures"][user] = []
+            self.W(user, "account locked out", user, "locked",
+                   detail=f"{self.cfg['MAX_FAILURES']} wrong passwords within {self.cfg['FAILURE_WINDOW_MIN']} min; "
+                          f"locked until {dt.datetime.fromtimestamp(until):%H:%M:%S}")
+        self.trail.save_state()
+        return max(left, 0)
+
+    def password_ok(self, user, password, context):
+        until = self.locked(user)
+        if until:
+            self.W(user, f"{context} refused", user, "locked",
+                   detail=f"account locked out until {dt.datetime.fromtimestamp(until):%H:%M:%S}")
+            return "locked", until
+        if pam_check(user, password, self.cfg["PAM_SERVICE"]):
+            self.st["failures"].pop(user, None)
+            self.trail.save_state()
+            return "ok", 0
+        left = self.fail(user, context)
+        return ("locked", self.locked(user)) if left == 0 else ("wrong", left)
+
+    def token_admin(self, token):
+        t = self.tokens.get(token)
+        if not t or time.time() - t["last"] > TOKEN_IDLE_S:
+            self.tokens.pop(token, None)
+            return None
+        if t["admin"] not in members(self.cfg["ADMINS_GROUP"]):
+            return None
+        t["last"] = time.time()
+        return t["admin"]
+
+    def human_users(self):
+        out = []
+        for p in pwd.getpwall():
+            if 1000 <= p.pw_uid < 60000 and not p.pw_shell.endswith(("nologin", "false")):
+                out.append(p.pw_name)
+        return sorted(out)
+
+    # -- requests
+    def handle(self, req, uid):
+        user = pwd.getpwuid(uid).pw_name
+        cmd = req.get("cmd")
+        if cmd == "launch":
+            res, info = self.password_ok(user, req.get("password", ""), "game start")
+            if res == "locked":
+                return {"result": "locked", "until": dt.datetime.fromtimestamp(info).strftime("%H:%M")}
+            if res == "wrong":
+                return {"result": "wrong", "left": info}
+            status = self.status_of(user)
+            if status == "active":
+                self.grants[uid] = time.time()
+                self.W(user, "game start allowed", self.cfg["GAME_NAME"], "success",
+                       detail=f"password accepted; member of {self.cfg['PLAYERS_GROUP']}")
+                return {"result": "allowed", "slots": self.slot_overview() if self.cfg["SAVE_DIR"] else []}
+            pending = [k for k, r in self.st["requests"].items()
+                       if r["user"] == user and r["state"] == "pending" and r.get("type", "access") == "access"]
+            self.W(user, "game start refused", self.cfg["GAME_NAME"], "denied",
+                   detail=f"password accepted; access status: {status}"
+                          + (f"; request {pending[0]} pending" if pending else ""))
+            return {"result": "denied", "status": status, "pending": pending[0] if pending else ""}
+        if cmd == "checkout":
+            if time.time() - self.grants.get(uid, 0) > float(self.cfg["GRANT_WINDOW_S"]):
+                return {"result": "error", "message": "Start the game again: the sign-in has expired."}
+            slot = req.get("slot", "")
+            if slot and slot not in self.slots():
+                return {"result": "error", "message": f"{slot} is not a campaign slot."}
+            self.grants[uid] = time.time()
+            if not slot:
+                self.W(user, "no campaign slot checked out", self.cfg["GAME_NAME"], "success",
+                       detail="Q Trials or a new campaign in an empty slot; campaign slots stay locked")
+                return {"result": "ok"}
+            n, errors = self.set_lock(slot, False)
+            self.checkout_at = time.time()
+            self.st["slot_state"][slot] = "checked out"
+            self.st["checkout_files"][slot] = [os.path.basename(f) for f in self.slot_files(slot)]
+            self.trail.save_state()
+            self.W(user, "campaign slot checked out for play", f"slot {slot}", "failed" if errors else "success",
+                   detail=f"{n} file(s) unlocked until the game closes" + (f"; errors: {'; '.join(errors)}" if errors else ""))
+            return {"result": "ok" if not errors else "error", "message": "; ".join(errors)}
+        if cmd == "request_release":
+            reason, slot = (req.get("reason") or "").strip(), req.get("slot", "")
+            if slot not in self.slots():
+                return {"result": "error", "message": "Choose a campaign slot."}
+            if not reason:
+                return {"result": "error", "message": "A reason is required."}
+            for k, r in self.st["requests"].items():
+                if r.get("slot") == slot and r["state"] == "pending":
+                    return {"result": "error", "message": f"Request {k} for slot {slot} is already waiting."}
+            rid = f"REQ-{dt.date.today():%Y%m%d}-{self.st['next_request']:03d}"
+            self.st["next_request"] += 1
+            self.st["requests"][rid] = {"user": user, "reason": reason, "state": "pending", "type": "erase slot",
+                                        "slot": slot, "time": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            self.W(user, "erase or overwrite of a campaign slot requested", f"slot {slot}", "pending", request_id=rid,
+                   reason=reason, detail=f"{len(self.slot_files(slot))} file(s) in the slot")
+            return {"result": "ok", "request_id": rid}
+        if cmd == "launch_cancelled":
+            self.W(user, "game start cancelled", self.cfg["GAME_NAME"], "cancelled", detail="password prompt closed")
+            return {"result": "ok"}
+        if cmd == "request_access":
+            reason = (req.get("reason") or "").strip()
+            if not reason:
+                return {"result": "error", "message": "A reason is required."}
+            if self.status_of(user) == "active":
+                return {"result": "error", "message": "You already have access."}
+            for k, r in self.st["requests"].items():
+                if r["user"] == user and r["state"] == "pending" and r.get("type", "access") == "access":
+                    return {"result": "error", "message": f"Request {k} is already waiting for an administrator."}
+            rid = f"REQ-{dt.date.today():%Y%m%d}-{self.st['next_request']:03d}"
+            self.st["next_request"] += 1
+            self.st["requests"][rid] = {"user": user, "reason": reason, "state": "pending", "type": "access",
+                                        "time": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+            self.W(user, "access requested", self.cfg["GAME_NAME"], "pending", request_id=rid, reason=reason)
+            return {"result": "ok", "request_id": rid}
+        if cmd == "admin_login":
+            admin = req.get("admin", "")
+            if admin not in members(self.cfg["ADMINS_GROUP"]):
+                self.W(admin or "(blank)", "admin sign-in refused", "access admin tool", "denied",
+                       detail=f"not a member of {self.cfg['ADMINS_GROUP']}; tool run by {user}")
+                return {"result": "denied", "message": "That account is not an administrator."}
+            res, info = self.password_ok(admin, req.get("password", ""), "admin sign-in")
+            if res != "ok":
+                return {"result": res, "left": info if res == "wrong" else 0,
+                        "until": dt.datetime.fromtimestamp(info).strftime("%H:%M") if res == "locked" else ""}
+            token = secrets.token_hex(16)
+            self.tokens[token] = {"admin": admin, "caller": user, "last": time.time()}
+            self.W(admin, "admin signed in", "access admin tool", "success", detail=f"tool run in the session of {user}")
+            return {"result": "ok", "token": token, "name": full_name(admin)}
+        if cmd == "admin_logout":
+            t = self.tokens.pop(req.get("token", ""), None)
+            if t:
+                self.W(t["admin"], "admin signed out", "access admin tool", "success")
+            return {"result": "ok"}
+        admin = self.token_admin(req.get("token", ""))
+        if not admin:
+            return {"result": "expired", "message": "Signed out (15 minutes without activity). Sign in again."}
+        if cmd == "admin_overview":
+            users = [{"user": u, "name": full_name(u), "status": self.status_of(u),
+                      "admin": u in members(self.cfg["ADMINS_GROUP"]),
+                      "failures": len(self.st["failures"].get(u, [])),
+                      "locked_until": dt.datetime.fromtimestamp(self.locked(u)).strftime("%H:%M") if self.locked(u) else ""}
+                     for u in self.human_users()]
+            return {"result": "ok", "users": users, "requests": self.st["requests"], "you": admin,
+                    "slots": self.slot_overview()}
+        if cmd == "admin_trail":
+            return {"result": "ok", "rows": self.trail.rows()}
+        if cmd == "admin_verify":
+            ok, findings, n = verify(self.cfg)
+            self.W(admin, "trail verified", self.trail.path, "success" if ok else "failed",
+                   detail=f"{n} events checked; " + ("chain, sequence and anchors intact" if ok else f"{len(findings)} finding(s): {findings[0]}"))
+            return {"result": "ok", "ok": ok, "findings": findings, "count": n}
+        if cmd == "admin_change":
+            return self.change(admin, req)
+        return {"result": "error", "message": f"unknown command {cmd}"}
+
+    def change(self, admin, req):
+        action, target = req.get("action"), req.get("target", "")
+        reason, rid = (req.get("reason") or "").strip(), req.get("request_id", "")
+        if action not in MEANINGS or action not in DONE:      # every lookup checked before anything is changed
+            return {"result": "error", "message": "Unknown action."}
+        if not reason:
+            return {"result": "error", "message": "A reason is required for every change."}
+        if req.get("signer") != admin:
+            return {"result": "error", "message": "The signature must be by the signed-in administrator."}
+        slot = ""
+        if rid:
+            r = self.st["requests"].get(rid)
+            if not r or r["state"] != "pending":
+                return {"result": "error", "message": f"Request {rid} is not pending."}
+            kind = r.get("type", "access")
+            if (kind == "access" and action not in ("grant", "reject")) or (kind == "erase slot" and action not in ("release", "reject")):
+                return {"result": "error", "message": f"A '{kind}' request can't be answered with '{action}'."}
+            target, slot = r["user"], r.get("slot", "")
+        elif action == "release":
+            return {"result": "error", "message": "A slot is released only in answer to a request."}
+        if target == admin:
+            self.W(admin, f"{action} refused", target, "denied", request_id=rid, reason=reason,
+                   detail="separation of duties: an administrator cannot change their own access")
+            return {"result": "denied", "message": "Separation of duties: you can't change your own access."}
+        if target not in self.human_users():
+            return {"result": "error", "message": f"No such user account: {target}"}
+        res, info = self.password_ok(admin, req.get("password", ""), "signature")
+        if res != "ok":
+            return {"result": res, "left": info if res == "wrong" else 0}
+        group = self.cfg["PLAYERS_GROUP"]
+        before = self.status_of(target)
+        try:
+            if action in ("grant", "restore"):
+                subprocess.run(["gpasswd", "-a", target, group], check=True, capture_output=True)
+                self.st["status"].pop(target, None)
+            elif action in ("suspend", "revoke"):
+                if target in members(group):
+                    subprocess.run(["gpasswd", "-d", target, group], check=True, capture_output=True)
+                self.st["status"][target] = "suspended" if action == "suspend" else "revoked"
+            elif action == "unlock":
+                self.st["locked_until"].pop(target, None)
+                self.st["failures"].pop(target, None)
+            elif action == "release":
+                n, errors = self.set_lock(slot, False)
+                if errors:
+                    raise subprocess.CalledProcessError(1, "chattr", stderr="; ".join(errors).encode())
+                self.st["slot_state"][slot] = "released"
+                self.st["released"][slot] = rid
+                self.st["checkout_files"].setdefault(slot, [os.path.basename(f) for f in self.slot_files(slot)])
+        except subprocess.CalledProcessError as exc:
+            msg = exc.stderr.decode(errors="replace").strip()
+            self.W(admin, f"{action} failed", target, "failed", request_id=rid, reason=reason, detail=msg)
+            return {"result": "error", "message": msg}
+        if rid:
+            self.st["requests"][rid].update(state="approved" if action in ("grant", "release") else "rejected", by=admin,
+                                            decided=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        self.st["groups"][group] = sorted(members(group))
+        self.trail.save_state()
+        after = self.status_of(target)
+        detail = (f"slot {slot} unlocked until the game next closes" if action == "release" else
+                  f"access status {before} -> {after}")
+        row = self.W(admin, DONE[action], f"slot {slot} ({target})" if slot else target, "success",
+                     request_id=rid, reason=reason, signer=admin, signer_name=full_name(admin), meaning=MEANINGS[action],
+                     detail=detail)
+        return {"result": "ok", "event_id": row["event_id"], "status": after}
+
+    # -- watchers
+    def check_groups(self):
+        """Record role-group changes made outside the tool (e.g. by root with usermod)."""
+        with self.trail.lock:
+            self._check_groups()
+
+    def _check_groups(self):
+        for group in (self.cfg["PLAYERS_GROUP"], self.cfg["ADMINS_GROUP"]):
+            now = sorted(members(group))
+            before = self.st["groups"].get(group)
+            if before is None:
+                self.st["groups"][group] = now
+                self.W("system", "role group noted", group, "success", detail=f"members: {', '.join(now) or 'none'}")
+            elif now != before:
+                added, removed = sorted(set(now) - set(before)), sorted(set(before) - set(now))
+                self.st["groups"][group] = now
+                self.W("system", "role group changed outside the access tool", group, "warning",
+                       detail=f"added: {', '.join(added) or 'none'}; removed: {', '.join(removed) or 'none'}")
+        self.trail.save_state()
+
+    def game_pids(self):
+        names = [n.strip().lower() for n in self.cfg["GAME_EXE_MATCH"].split(",") if n.strip()]
+        found = {}
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                    argv0 = fh.read().split(b"\0")[0].decode(errors="replace")
+                base = argv0.replace("\\", "/").rsplit("/", 1)[-1].lower()
+                if base in names:
+                    uid = os.stat(f"/proc/{pid}").st_uid
+                    if uid >= 1000:
+                        found[int(pid)] = uid
+            except OSError:
+                continue
+        return found
+
+    def watch(self):
+        last_groups = 0
+        while True:
+            try:
+                running = self.game_pids()
+                for pid, uid in running.items():
+                    if pid in self.seen:
+                        continue
+                    self.seen.add(pid)
+                    user = pwd.getpwuid(uid).pw_name
+                    if uid in self.sessions:
+                        self.sessions[uid].add(pid)
+                    elif time.time() - self.grants.get(uid, 0) < float(self.cfg["GRANT_WINDOW_S"]):
+                        self.grants.pop(uid, None)
+                        self.sessions[uid] = {pid}
+                        self.session_start = {sl: [os.path.basename(f) for f in self.slot_files(sl)] for sl in self.slots()}
+                        self.seen_files = {sl: set(v) for sl, v in self.session_start.items()}
+                        self.W(user, "game started", self.cfg["GAME_NAME"], "success", source_ref=f"pid {pid}",
+                               detail="after an allowed start at the gate")
+                    else:
+                        stop = self.cfg["ENFORCE"].lower() == "stop"
+                        self.W(user, "game started without passing the gate", self.cfg["GAME_NAME"], "denied",
+                               source_ref=f"pid {pid}", detail="stopped by the access service" if stop else "recorded only (ENFORCE=record)")
+                        if stop:
+                            try:
+                                os.kill(pid, signal.SIGTERM)
+                                time.sleep(3)
+                                if os.path.exists(f"/proc/{pid}"):
+                                    os.kill(pid, signal.SIGKILL)
+                            except OSError:
+                                pass
+                for uid, pids in list(self.sessions.items()):
+                    pids &= set(running)
+                    if not pids:
+                        del self.sessions[uid]
+                        name = pwd.getpwuid(uid).pw_name
+                        self.W(name, "game closed", self.cfg["GAME_NAME"], "success")
+                        if self.cfg["SAVE_DIR"] and not self.sessions:
+                            self.slot_session_end(name)
+                self.seen &= set(running)
+                if self.sessions and self.cfg["SAVE_DIR"]:
+                    for sl in self.slots():
+                        self.seen_files.setdefault(sl, set()).update(os.path.basename(f) for f in self.slot_files(sl))
+                if (self.cfg["SAVE_DIR"] and not self.sessions and self.checkout_at
+                        and time.time() - self.checkout_at > float(self.cfg["GRANT_WINDOW_S"])):
+                    self.checkout_at = 0
+                    self.slot_session_end("system")
+                if time.time() - last_groups > 10:
+                    self.check_groups()
+                    last_groups = time.time()
+            except Exception as exc:          # keep watching; record the problem
+                try:
+                    self.W("system", "watcher error", "access service", "warning", detail=repr(exc)[:300])
+                except Exception:
+                    pass
+            time.sleep(2)
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        creds = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        _pid, uid, _gid = struct.unpack("3i", creds)
+        try:
+            req = json.loads(self.rfile.readline(1 << 20).decode())
+            with self.server.service.trail.lock:
+                reply = self.server.service.handle(req, uid)
+        except Exception as exc:
+            reply = {"result": "error", "message": f"service error: {exc}"}
+        self.wfile.write((json.dumps(reply) + "\n").encode())
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def main():
+    cfg = load_config(os.environ.get("GAC_CONF", CONF))
+    if "--verify" in sys.argv:
+        ok, findings, n = verify(cfg)
+        print(f"{n} events checked: " + ("chain, sequence and anchors intact" if ok else f"{len(findings)} finding(s)"))
+        for f in findings:
+            print("  " + f)
+        sys.exit(0 if ok else 1)
+    service = Service(cfg)
+    sock = cfg["SOCKET"]
+    os.makedirs(os.path.dirname(sock), exist_ok=True)
+    if os.path.exists(sock):
+        os.unlink(sock)
+    server = Server(sock, Handler)
+    server.service = service
+    os.chmod(sock, 0o666)                 # anyone may ask; every request is checked here
+    service.W("system", "service started", "access service", "success",
+              detail=f"Game Access Control {VERSION}; enforce {cfg['ENFORCE']}; lockout after {cfg['MAX_FAILURES']} "
+                     f"wrong passwords in {cfg['FAILURE_WINDOW_MIN']} min for {cfg['LOCKOUT_MIN']} min")
+    service.lock_all("service started")
+    threading.Thread(target=service.watch, daemon=True).start()
+
+    def stop(*_):
+        service.W("system", "service stopped", "access service", "success")
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""gac-admin - Game Access Control 0.2.1 administrator tool.
+
+Sign in with an administrator account (member of trail-admins). Then:
+  Users     - every user account and its access; grant, suspend, restore, revoke, clear lockout
+  Requests  - access requests from players; approve or reject
+  Trail     - the access trail: filter, verify the chain, export CSV, save a printable review report
+Every change asks for a reason and the administrator's password: an electronic signature recorded with the
+signer's name, the date and time, and its meaning. The access service (gac-daemon) applies and records it.
+"""
+
+import csv
+import datetime as dt
+import json
+import os
+import socket
+import textwrap
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+VERSION = "0.2.1"
+SOCKET = os.environ.get("GAC_SOCKET", "/run/game-access/gac.sock")
+ACTIONS = {"grant": "Grant access", "suspend": "Suspend access", "restore": "Restore access",
+           "revoke": "Revoke access", "unlock": "Clear lockout", "reject": "Reject request",
+           "release": "Release save slot"}
+MEANINGS = {"grant": "Approved: grant access to the game", "suspend": "Approved: suspend access to the game",
+            "restore": "Approved: restore access to the game", "revoke": "Approved: revoke access to the game",
+            "reject": "Rejected: access request", "unlock": "Approved: clear lockout",
+            "release": "Approved: release campaign save slot for erase or overwrite"}
+SHOW = {"Everything": lambda r: True,
+        "Game starts (allowed, refused, cancelled)": lambda r: r["action"].startswith(("game start", "game started")),
+        "Requests and decisions": lambda r: bool(r["request_id"]) or "request" in r["action"],
+        "Signed changes": lambda r: bool(r["signer"]),
+        "Refused, failed, locked and warnings": lambda r: r["result"] in ("failed", "denied", "locked", "warning"),
+        "Administrator sign-ins": lambda r: "admin sign" in r["action"]}
+
+
+def ask(request):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(60)
+        s.connect(SOCKET)
+        s.sendall((json.dumps(request) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(1 << 20)
+            if not chunk:
+                break
+            data += chunk
+    return json.loads(data.decode())
+
+
+def report_text(rows, title, verify_line, filters):
+    """A plain-text review report that fits US Letter at 10 pt (pure function, tested)."""
+    width = 90
+    out = [title, "=" * len(title),
+           f"Generated:  {dt.datetime.now().astimezone():%Y-%m-%d %H:%M:%S %Z} with gac-admin {VERSION}",
+           f"Filter:     {filters}",
+           f"Events:     {len(rows)}" + (f" ({rows[0]['event_id']} to {rows[-1]['event_id']})" if rows else ""),
+           f"Integrity:  {verify_line}", ""]
+    for r in rows:
+        head = f"{r['time_local']}  {r['event_id']}"
+        body = f"{r['person']} ({r['full_name']}): {r['action']} - {r['object']} - {r['result']}" if r['full_name'] \
+            else f"{r['person']}: {r['action']} - {r['object']} - {r['result']}"
+        out.append(head)
+        out.append(textwrap.fill(body, width, initial_indent="    ", subsequent_indent="    "))
+        extra = []
+        if r["request_id"]:
+            extra.append(f"request {r['request_id']}")
+        if r["reason"]:
+            extra.append(f"reason: {r['reason']}")
+        if r["signer"]:
+            extra.append(f"SIGNED by {r['signer']} ({r['signer_name']}) at {r['time_local']}; meaning: {r['meaning']}")
+        if r["detail"]:
+            extra.append(r["detail"])
+        for e in extra:
+            out.append(textwrap.fill(e, width, initial_indent="    ", subsequent_indent="      "))
+    out += ["", "Review", "------", "Reviewed by: ______________________________   Date: ______________",
+            "", "Signature:   ______________________________", "",
+            "Printed from the access trail. The trail itself is the record;",
+            "this report is a copy for review.", ""]
+    return "\n".join(out)
+
+
+class Admin(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title(f"Game Access Control {VERSION} - administrator")
+        self.geometry("1150x680")
+        self.token, self.admin, self.rows, self.shown = None, None, [], []
+        self.status = tk.StringVar(value="Not signed in.")
+        self.build()
+        self.after(100, self.login)
+
+    # -- service calls
+    def call(self, request):
+        try:
+            reply = ask(dict(request, token=self.token))
+        except OSError as exc:
+            messagebox.showerror("Game Access Control", f"The access service isn't reachable:\n{exc}")
+            return None
+        if reply.get("result") == "expired":
+            messagebox.showinfo("Game Access Control", reply["message"])
+            self.token = None
+            self.login()
+            return None
+        return reply
+
+    def login(self):
+        dlg = tk.Toplevel(self)
+        dlg.title("Administrator sign-in")
+        dlg.transient(self)
+        dlg.grab_set()
+        f = ttk.Frame(dlg, padding=14)
+        f.pack()
+        ttk.Label(f, text="Sign in with an administrator account.\nSign-ins are recorded in the access trail.").grid(row=0, columnspan=2, sticky="w")
+        user, pw, note = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        ttk.Label(f, text="Administrator account").grid(row=1, column=0, sticky="w", pady=4)
+        e1 = ttk.Entry(f, textvariable=user, width=26)
+        e1.grid(row=1, column=1)
+        ttk.Label(f, text="Password").grid(row=2, column=0, sticky="w")
+        e2 = ttk.Entry(f, textvariable=pw, show="•", width=26)
+        e2.grid(row=2, column=1)
+        ttk.Label(f, textvariable=note, wraplength=320).grid(row=3, columnspan=2, sticky="w", pady=6)
+
+        def go(*_):
+            try:
+                r = ask({"cmd": "admin_login", "admin": user.get().strip(), "password": pw.get()})
+            except OSError as exc:
+                note.set(f"Access service not reachable: {exc}")
+                return
+            pw.set("")
+            if r.get("result") == "ok":
+                self.token, self.admin = r["token"], user.get().strip()
+                self.status.set(f"Signed in as {self.admin} ({r['name']}).")
+                dlg.destroy()
+                self.refresh()
+            elif r.get("result") == "wrong":
+                note.set(f"Wrong password. {r.get('left')} attempt(s) left before the account is locked.")
+            elif r.get("result") == "locked":
+                note.set(f"This account is locked until {r.get('until')}.")
+            else:
+                note.set(r.get("message", "Sign-in refused."))
+
+        ttk.Button(f, text="Sign in", command=go).grid(row=4, column=1, sticky="e")
+        e2.bind("<Return>", go)
+        dlg.protocol("WM_DELETE_WINDOW", self.quit_app)
+        e1.focus_set()
+
+    def quit_app(self):
+        if self.token:
+            try:
+                ask({"cmd": "admin_logout", "token": self.token})
+            except OSError:
+                pass
+        self.destroy()
+
+    # -- layout
+    def build(self):
+        top = ttk.Frame(self, padding=(8, 6))
+        top.pack(fill="x")
+        ttk.Label(top, textvariable=self.status).pack(side="left")
+        ttk.Button(top, text="Sign out and close", command=self.quit_app).pack(side="right")
+        ttk.Button(top, text="Refresh", command=self.refresh).pack(side="right", padx=6)
+        nb = ttk.Notebook(self)
+        nb.pack(fill="both", expand=True, padx=8, pady=4)
+
+        uf = ttk.Frame(nb, padding=6)
+        nb.add(uf, text="Users")
+        cols = ("user", "name", "access", "admin", "failed", "locked")
+        self.users = ttk.Treeview(uf, columns=cols, show="headings", selectmode="browse")
+        for c, w, t in zip(cols, (140, 220, 120, 70, 120, 120),
+                           ("Account", "Full name", "Access", "Admin", "Failed passwords", "Locked until")):
+            self.users.heading(c, text=t)
+            self.users.column(c, width=w)
+        self.users.pack(fill="both", expand=True)
+        ub = ttk.Frame(uf)
+        ub.pack(fill="x", pady=6)
+        for a in ("grant", "suspend", "restore", "revoke", "unlock"):
+            ttk.Button(ub, text=ACTIONS[a] + "...", command=lambda a=a: self.change_user(a)).pack(side="left", padx=3)
+
+        rf = ttk.Frame(nb, padding=6)
+        nb.add(rf, text="Requests")
+        cols = ("id", "user", "time", "type", "reason", "state", "by")
+        self.reqs = ttk.Treeview(rf, columns=cols, show="headings", selectmode="browse")
+        for c, w, t in zip(cols, (150, 100, 140, 130, 330, 80, 100),
+                           ("Request", "Account", "Requested", "Type", "Reason", "State", "Decided by")):
+            self.reqs.heading(c, text=t)
+            self.reqs.column(c, width=w)
+        self.reqs.pack(fill="both", expand=True)
+        rb = ttk.Frame(rf)
+        rb.pack(fill="x", pady=6)
+        ttk.Button(rb, text="Approve...", command=lambda: self.change_request("approve")).pack(side="left", padx=3)
+        ttk.Button(rb, text="Reject...", command=lambda: self.change_request("reject")).pack(side="left", padx=3)
+        self.slots_line = tk.StringVar(value="Campaign save slots: -")
+        ttk.Label(rf, textvariable=self.slots_line).pack(anchor="w")
+
+        tf = ttk.Frame(nb, padding=6)
+        nb.add(tf, text="Access trail")
+        bar = ttk.Frame(tf)
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Show").pack(side="left")
+        self.show = tk.StringVar(value="Everything")
+        pick = ttk.Combobox(bar, textvariable=self.show, values=list(SHOW), state="readonly", width=38)
+        pick.pack(side="left", padx=4)
+        pick.bind("<<ComboboxSelected>>", lambda _e: self.fill_trail())
+        ttk.Label(bar, text="Contains").pack(side="left", padx=(10, 2))
+        self.contains = tk.StringVar()
+        e = ttk.Entry(bar, textvariable=self.contains, width=20)
+        e.pack(side="left")
+        e.bind("<KeyRelease>", lambda _e: self.fill_trail())
+        ttk.Button(bar, text="Save review report...", command=self.save_report).pack(side="right", padx=3)
+        ttk.Button(bar, text="Export CSV...", command=self.export_csv).pack(side="right", padx=3)
+        ttk.Button(bar, text="Verify trail", command=self.verify).pack(side="right", padx=3)
+        cols = ("time", "id", "person", "action", "object", "result", "signed", "detail")
+        self.trail = ttk.Treeview(tf, columns=cols, show="headings")
+        for c, w, t in zip(cols, (150, 200, 90, 220, 120, 70, 90, 400),
+                           ("Local time", "Event ID", "Account", "Action", "Object", "Result", "Signed by", "Detail")):
+            self.trail.heading(c, text=t)
+            self.trail.column(c, width=w)
+        self.trail.pack(fill="both", expand=True, pady=4)
+        self.verify_line = tk.StringVar(value="Integrity: not checked yet in this session.")
+        ttk.Label(tf, textvariable=self.verify_line).pack(anchor="w")
+
+    # -- data
+    def refresh(self):
+        if not self.token:
+            return
+        ov = self.call({"cmd": "admin_overview"})
+        tr = self.call({"cmd": "admin_trail"})
+        if not ov or not tr:
+            return
+        self.users.delete(*self.users.get_children())
+        for u in ov["users"]:
+            self.users.insert("", "end", iid=u["user"], values=(u["user"], u["name"], u["status"],
+                                                                 "yes" if u["admin"] else "", u["failures"] or "",
+                                                                 u["locked_until"]))
+        self.reqs.delete(*self.reqs.get_children())
+        for rid, r in sorted(ov["requests"].items(), reverse=True):
+            kind = r.get("type", "access")
+            kind = f"erase slot {r['slot']}" if kind == "erase slot" else kind
+            self.reqs.insert("", "end", iid=rid, values=(rid, r["user"], r["time"], kind, r["reason"], r["state"], r.get("by", "")))
+        self.slots_line.set("Campaign save slots: " + ("; ".join(
+            f"{s['slot']} {s['state']} ({s['files']} files)" for s in ov.get("slots", [])) or "not configured"))
+        self.rows = tr["rows"]
+        self.fill_trail()
+
+    def fill_trail(self):
+        keep, text = SHOW[self.show.get()], self.contains.get().lower()
+        self.shown = [r for r in self.rows if keep(r) and (not text or text in " ".join(r.values()).lower())]
+        self.trail.delete(*self.trail.get_children())
+        for r in reversed(self.shown):
+            self.trail.insert("", "end", values=(r["time_local"], r["event_id"], r["person"], r["action"], r["object"],
+                                                 r["result"], r["signer"], r["detail"] or r["reason"]))
+
+    # -- signed changes
+    def sign(self, action, target, rid=""):
+        dlg = tk.Toplevel(self)
+        dlg.title("Electronic signature")
+        dlg.transient(self)
+        dlg.grab_set()
+        f = ttk.Frame(dlg, padding=14)
+        f.pack()
+        what = f"{MEANINGS[action]} for account '{target}'" + (f" (request {rid})" if rid else "")
+        ttk.Label(f, text=f"{what}\n\nSigner: {self.admin}\nDate and time: recorded when you sign\n"
+                          f"Meaning: {MEANINGS[action]}", justify="left").grid(row=0, columnspan=2, sticky="w")
+        reason, pw, note = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        ttk.Label(f, text="Reason (required)").grid(row=1, column=0, sticky="w", pady=(10, 2))
+        ttk.Entry(f, textvariable=reason, width=46).grid(row=1, column=1, pady=(10, 2))
+        ttk.Label(f, text=f"Password for {self.admin}").grid(row=2, column=0, sticky="w")
+        e = ttk.Entry(f, textvariable=pw, show="•", width=46)
+        e.grid(row=2, column=1)
+        ttk.Label(f, textvariable=note, wraplength=420).grid(row=3, columnspan=2, sticky="w", pady=6)
+
+        def go(*_):
+            r = self.call({"cmd": "admin_change", "action": action, "target": target, "request_id": rid,
+                           "reason": reason.get(), "signer": self.admin, "password": pw.get()})
+            pw.set("")
+            if not r:
+                dlg.destroy()
+                return
+            if r.get("result") == "ok":
+                dlg.destroy()
+                messagebox.showinfo("Signed and recorded", f"Recorded as {r['event_id']}.\nAccess status now: {r['status']}.")
+                self.refresh()
+            elif r.get("result") == "wrong":
+                note.set(f"Wrong password. {r.get('left')} attempt(s) left before the account is locked.")
+            elif r.get("result") == "locked":
+                dlg.destroy()
+                messagebox.showerror("Locked", "Your administrator account is locked after too many wrong passwords.")
+                self.quit_app()
+            else:
+                note.set(r.get("message", "Not accepted."))
+
+        ttk.Button(f, text="Sign", command=go).grid(row=4, column=1, sticky="e")
+        e.bind("<Return>", go)
+        e.focus_set()
+
+    def change_user(self, action):
+        sel = self.users.selection()
+        if not sel:
+            messagebox.showinfo("Game Access Control", "Choose an account first.")
+            return
+        self.sign(action, sel[0])
+
+    def change_request(self, action):
+        sel = self.reqs.selection()
+        if not sel:
+            messagebox.showinfo("Game Access Control", "Choose a request first.")
+            return
+        values = self.reqs.item(sel[0])["values"]
+        user, kind, state = values[1], str(values[3]), values[5]
+        if state != "pending":
+            messagebox.showinfo("Game Access Control", "That request has already been decided.")
+            return
+        if action == "approve":
+            action = "release" if kind.startswith("erase slot") else "grant"
+        self.sign(action, str(user), sel[0])
+
+    # -- trail tools
+    def verify(self):
+        r = self.call({"cmd": "admin_verify"})
+        if not r:
+            return
+        line = (f"PASSED - {r['count']} events; hash chain, sequence and anchors intact" if r["ok"] else
+                f"FAILED - {len(r['findings'])} finding(s): " + "; ".join(r["findings"][:3]))
+        self.verify_line.set(f"Integrity ({dt.datetime.now():%H:%M:%S}): {line}")
+        self.refresh()
+
+    def export_csv(self):
+        if not self.shown:
+            return
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
+                                            initialfile=f"access-trail_{dt.datetime.now():%Y-%m-%d_%H%M}.csv")
+        if not path:
+            return
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            fh.write(f"# Game Access Control {VERSION} access trail export\n")
+            fh.write(f"# Exported {dt.datetime.now():%Y-%m-%d %H:%M:%S} by administrator {self.admin}\n")
+            fh.write(f"# Show: {self.show.get()}; contains '{self.contains.get()}'\n")
+            fh.write(f"# {self.verify_line.get()}\n")
+            out = csv.DictWriter(fh, fieldnames=list(self.shown[0].keys()))
+            out.writeheader()
+            out.writerows(self.shown)
+        self.status.set(f"Exported {len(self.shown)} events to {path}")
+
+    def save_report(self):
+        if not self.shown:
+            return
+        path = filedialog.asksaveasfilename(parent=self, defaultextension=".txt",
+                                            initialfile=f"access-review_{dt.datetime.now():%Y-%m-%d_%H%M}.txt")
+        if not path:
+            return
+        text = report_text(self.shown, "Game Access Control - access trail review report",
+                           self.verify_line.get().split(": ", 1)[-1],
+                           f"show {self.show.get()}; contains '{self.contains.get()}'")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.status.set(f"Review report saved to {path} (prints on US Letter)")
+
+
+if __name__ == "__main__":
+    Admin().mainloop()

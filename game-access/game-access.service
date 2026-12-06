@@ -1,0 +1,12 @@
+[Unit]
+Description=Game Access Control (launch gate service and access trail)
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/local/sbin/gac-daemon
+Restart=on-failure
+RuntimeDirectory=game-access
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

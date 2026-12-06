@@ -1,0 +1,8 @@
+type,code,name,description,registered,status,genesis_text
+system,POPOS1,Home Pop!_OS PC,"Pop!_OS 24.04, COSMIC; main home build",2026-12-05,approved,
+system,WINLAP1,Windows 11 Home laptop,Windows edition test laptop,2026-12-05,approved,
+application,ATL,Audit trail (Linux),"auditd capture, archive and viewer",2026-12-05,approved,
+application,GIT,Game input trail,Recorder and GameTrailLogger mod,2026-12-05,approved,
+application,GAC,Game access control,Launch gate and access admin tool,2026-12-05,approved,
+application,ATW,Audit trail (Windows edition),PowerShell edition W0.1.0,2026-12-05,approved,
+source,POPOS1-GAC-01,Game access control on POPOS1 (instance 01),First event 2026-12-06,2026-12-06,approved,"GENESIS POPOS1-GAC-01 2026-12-06T15:19:48.868Z"

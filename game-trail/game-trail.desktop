@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Game Input Trail 0.1.0
+Comment=Recorded game sessions: keys, clicks, controller buttons, saves and input devices
+Exec=/usr/local/bin/game-trail-view
+Icon=audit-trail-viewer
+Terminal=false
+Categories=Utility;Game;
+StartupWMClass=GameInputTrail

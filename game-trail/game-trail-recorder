@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""game-trail-recorder - Game Input Trail 0.2.0.
+
+Records a session while one chosen game is running:
+  * input as activity bursts (inputs grouped between pauses): clicks, scrolls and controller buttons by
+    name, non-text keys (Esc, Space, F-keys...) by name, and letter, number and punctuation keys as a
+    count only, so typed text can't be reconstructed. Mouse movement and stick positions are not recorded;
+  * which input devices are present, connected or disconnected;
+  * the game's own events (decisions, dialogue choices, crew reports, away missions, saves, outcomes),
+    read from the GameTrailLogger mod's log file;
+  * every save file change: created, overwritten or deleted, with SHA-256 fingerprints. Every version of
+    every save is kept read-only in the archive, so an overwritten save is never lost.
+
+Runs as root from game-trail.service and reads the input devices passively (it never grabs them or
+touches the game). Each game session becomes one read-only CSV file in the archive, with a manifest
+line and a dated anchor copy of the manifest, like the audit trail project.
+
+Pressing the pause key (Scroll Lock by default) pauses and resumes recording of keys and buttons.
+Settings: /etc/game-trail.conf
+"""
+import csv
+import datetime as dt
+import errno
+import glob
+import grp
+import hashlib
+import os
+import pwd
+import select
+import shutil
+import signal
+import stat
+import time
+import collections
+
+import evdev
+from evdev import ecodes
+
+VERSION = "0.2.2"
+CONF = "/etc/game-trail.conf"
+GRACE_S = 10        # the game must be gone this long before a session closes (Proton restarts processes)
+POLL_S = 2          # how often to look for the game, new devices and new saves
+HEADER = ["time_utc", "elapsed_s", "event", "device", "detail"]
+SETTLE_S = 1.5      # a save file must be unchanged this long before it is fingerprinted (it may still be writing)
+SAVE_MATCH_S = 10   # a game "save" event up to this long before (or 5 s after) a file change explains it
+TYPING = {f"KEY_{c}" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"} | {
+    "KEY_MINUS", "KEY_EQUAL", "KEY_LEFTBRACE", "KEY_RIGHTBRACE", "KEY_SEMICOLON", "KEY_APOSTROPHE", "KEY_GRAVE",
+    "KEY_BACKSLASH", "KEY_COMMA", "KEY_DOT", "KEY_SLASH", "KEY_102ND"} | {f"KEY_KP{d}" for d in range(10)}
+MOUSE = {"BTN_LEFT": "left", "BTN_RIGHT": "right", "BTN_MIDDLE": "middle", "BTN_SIDE": "back", "BTN_EXTRA": "forward",
+         "BTN_FORWARD": "forward", "BTN_BACK": "back"}
+
+
+def load_conf():
+    cfg = {"GAME_NAME": "game", "GAME_MATCH": "", "SAVE_DIR": "", "ARCHIVE_DIR": "/var/log/game-trail",
+           "ANCHOR_DIR": "", "OWNER_GROUP": "root", "PAUSE_KEY": "KEY_SCROLLLOCK", "GAME_EVENT_LOG": "",
+           "BURST_GAP_S": "2", "KEEP_SAVE_VERSIONS": "yes", "GAME_EXE": ""}
+    with open(CONF) as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                cfg[key.strip()] = value.strip().strip('"')
+    if not cfg["GAME_MATCH"]:
+        raise SystemExit(f"GAME_MATCH is empty in {CONF}")
+    return cfg
+
+
+def utc(ts):
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc)
+
+
+def iso(ts):
+    return utc(ts).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] + " UTC"
+
+
+def parse_iso(text):
+    return dt.datetime.strptime(text.replace(" UTC", ""), "%Y-%m-%d %H:%M:%S.%f").replace(
+        tzinfo=dt.timezone.utc).timestamp()
+
+
+def find_game(match, exes=""):
+    """Return the pid of the running game, or None.
+
+    With GAME_EXE set (0.2.2), only the game's own program counts: the program name a process runs under
+    (as Proton shows it, e.g. Z:\\...\\STVoyagerSteam-Win64-Shipping.exe). Launchers that merely mention the
+    game, such as Steam's wrapper or the access gate, don't start a session, so nothing typed at the gate's
+    password prompt is recorded. Without GAME_EXE, any command line containing `match` counts (0.1/0.2)."""
+    names = [n.strip().lower() for n in exes.split(",") if n.strip()]
+    needle, me = match.lower().encode(), os.getpid()
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == me:
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as fh:
+                cmd = fh.read()
+        except OSError:
+            continue
+        if names:
+            argv0 = cmd.split(b"\0")[0].decode(errors="replace").replace("\\", "/").rsplit("/", 1)[-1].lower()
+            if argv0 in names:
+                return int(entry)
+        elif needle in cmd.lower():
+            return int(entry)
+    return None
+
+
+def player_of(pid):
+    """The logged-in user who started the game (from the process's login user ID)."""
+    try:
+        with open(f"/proc/{pid}/loginuid") as fh:
+            return pwd.getpwuid(int(fh.read().strip())).pw_name
+    except (OSError, ValueError, KeyError):
+        return "unknown"
+
+
+def kind(dev):
+    """What sort of input device this is, or None for things like power buttons and lid switches."""
+    keys = set(dev.capabilities().get(ecodes.EV_KEY, []))
+    if ecodes.KEY_A in keys and ecodes.KEY_Z in keys:
+        return "keyboard"
+    if ecodes.BTN_LEFT in keys:
+        return "mouse"
+    if ecodes.BTN_GAMEPAD in keys:
+        return "gamepad"
+    if keys & set(range(ecodes.BTN_JOYSTICK, ecodes.BTN_JOYSTICK + 16)):
+        return "joystick or wheel"
+    return None
+
+
+def code_name(code):
+    name = ecodes.keys.get(code, f"code {code}")
+    return name[0] if isinstance(name, (list, tuple)) else name
+
+
+def label(dev):
+    return f"{dev.name} ({os.path.basename(dev.path)})"
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def regular_file(path):
+    """True only for a real file, not a link. The recorder runs as root but reads folders the user can write to,
+    so a link planted there must not make it copy a protected file into the user-readable archive."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def times(n):
+    return f" ×{n}" if n > 1 else ""
+
+
+class Burst:
+    """Inputs grouped between pauses: one row per burst instead of one per press."""
+
+    def __init__(self, ts):
+        self.start = self.last = ts
+        self.devices, self.clicks, self.named, self.pads = [], collections.Counter(), collections.Counter(), collections.Counter()
+        self.typing = self.scrolls = 0
+
+    def add(self, ts, dev, kind, name=None):
+        self.last = max(self.last, ts)
+        if dev not in self.devices:
+            self.devices.append(dev)
+        if kind == "scroll":
+            self.scrolls += 1
+        elif name in MOUSE:
+            self.clicks[MOUSE[name]] += 1
+        elif name.startswith("BTN_"):
+            self.pads[name[4:]] += 1
+        elif name in TYPING:
+            self.typing += 1
+        else:
+            self.named[name[4:] if name.startswith("KEY_") else name] += 1
+
+    def summary(self):
+        parts = [f"{self.last - self.start:.1f} s"]
+        n = sum(self.clicks.values())
+        if n:
+            parts.append(f"{n} click{'s' if n > 1 else ''} (" + ", ".join(f"{k}{times(v)}" for k, v in self.clicks.most_common()) + ")")
+        if self.scrolls:
+            parts.append(f"{self.scrolls} scroll{'s' if self.scrolls > 1 else ''}")
+        n = sum(self.named.values())
+        if n:
+            parts.append(f"{n} key{'s' if n > 1 else ''} (" + ", ".join(f"{k}{times(v)}" for k, v in self.named.most_common()) + ")")
+        if self.typing:
+            parts.append(f"{self.typing} typing key{'s' if self.typing > 1 else ''} (not named)")
+        n = sum(self.pads.values())
+        if n:
+            parts.append(f"{n} controller button{'s' if n > 1 else ''} (" + ", ".join(f"{k}{times(v)}" for k, v in self.pads.most_common()) + ")")
+        return " | ".join(parts)
+
+
+class Session:
+    def __init__(self, cfg, pid):
+        self.cfg, self.start = cfg, time.time()
+        open_dir = os.path.join(cfg["ARCHIVE_DIR"], "open")
+        os.makedirs(open_dir, mode=0o700, exist_ok=True)
+        self.path = os.path.join(open_dir, f"session_{utc(self.start):%Y%m%dT%H%M%SZ}.csv")
+        self.fh = open(self.path, "w", newline="")
+        self.out = csv.writer(self.fh)
+        self.out.writerow(HEADER)
+        self.count, self.first, self.last = 0, None, None
+        self.paused, self.devices, self.ignored = False, {}, set()
+        self.burst, self.gap = None, float(cfg.get("BURST_GAP_S") or 2)
+        self.last_game_save = None          # (time, "autosave ..." / "manual save") from the game's own log
+        self.write(self.start, "session start", "", f"{cfg['GAME_NAME']}; player {player_of(pid)}; "
+                                                    f"recorder {VERSION}; pause key {cfg['PAUSE_KEY']}; "
+                                                    f"input grouped into bursts (gap {self.gap:g} s)")
+        self.scan_devices(initial=True)
+        self.events_path, self.events_pos, self.events_note = cfg.get("GAME_EVENT_LOG", ""), 0, False
+        self.open_game_events()
+        self.versions = os.path.join(cfg["ARCHIVE_DIR"], "save-versions")
+        self.saves = {}                     # name -> (mtime, size, sha256)
+        self.baseline_saves()
+
+    def write(self, ts, event, device, detail):
+        self.out.writerow([iso(ts), f"{ts - self.start:.3f}", event, device, detail])
+        self.fh.flush()
+        self.count += 1
+        self.first = ts if self.first is None else min(self.first, ts)
+        self.last = ts if self.last is None else max(self.last, ts)
+
+    def scan_devices(self, initial=False):
+        present = set(evdev.list_devices())
+        for path in sorted(present - set(self.devices) - self.ignored):
+            try:
+                dev = evdev.InputDevice(path)
+                what = kind(dev)
+            except OSError:
+                continue
+            if not what:
+                dev.close()
+                self.ignored.add(path)
+                continue
+            self.devices[path] = dev
+            self.write(time.time(), "device present" if initial else "device connected", label(dev),
+                       f"{what}; id {dev.info.vendor:04x}:{dev.info.product:04x}; {dev.phys or 'no physical path'}")
+        for path in set(self.devices) - present:
+            self.drop(path)
+        self.ignored &= present
+
+    def drop(self, path):
+        dev = self.devices.pop(path, None)
+        if dev:
+            self.write(time.time(), "device disconnected", label(dev), "")
+            try:
+                dev.close()
+            except OSError:
+                pass
+
+    def handle(self, dev):
+        try:
+            for ev in dev.read():
+                if ev.type == ecodes.EV_KEY and ev.value == 1:        # presses only; releases and repeats skipped
+                    name = code_name(ev.code)
+                    if name == self.cfg["PAUSE_KEY"]:
+                        self.flush_burst()
+                        self.paused = not self.paused
+                        self.write(ev.timestamp(), "recording paused" if self.paused else "recording resumed",
+                                   label(dev), f"{name} pressed")
+                    elif not self.paused:
+                        self.add_input(ev.timestamp(), label(dev), "press", name)
+                elif ev.type == ecodes.EV_REL and ev.code in (ecodes.REL_WHEEL, ecodes.REL_HWHEEL) and not self.paused:
+                    self.add_input(ev.timestamp(), label(dev), "scroll")
+        except OSError as exc:
+            if exc.errno in (errno.ENODEV, errno.EIO):
+                self.drop(dev.path)
+            elif exc.errno != errno.EAGAIN:
+                raise
+
+    def add_input(self, ts, dev, kind, name=None):
+        if self.burst and ts - self.burst.last > self.gap:
+            self.flush_burst()
+        if self.burst is None:
+            self.burst = Burst(ts)
+        self.burst.add(ts, dev, kind, name)
+
+    def flush_burst(self, now=None):
+        """Write the current burst once input has paused (or when forced)."""
+        if self.burst and (now is None or now - self.burst.last > self.gap):
+            self.write(self.burst.start, "activity", "; ".join(self.burst.devices), self.burst.summary())
+            self.burst = None
+
+    # ---- the game's own events, from the GameTrailLogger mod
+    def open_game_events(self):
+        path = self.events_path
+        if path and regular_file(path):
+            self.events_pos = os.path.getsize(path)          # only events from this session onward
+            self.write(time.time(), "game events", "", f"reading {path}")
+        else:
+            self.write(time.time(), "game events", "", "GameTrailLogger log not found; game events won't be recorded"
+                       + (f" ({path})" if path else " (GAME_EVENT_LOG not set)"))
+            self.events_note = True
+
+    def read_game_events(self):
+        path = self.events_path
+        if not path or not regular_file(path):
+            return
+        size = os.path.getsize(path)
+        if size < self.events_pos:                            # file was replaced or emptied
+            self.events_pos = 0
+        if size == self.events_pos:
+            return
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as fh:
+            fh.seek(self.events_pos)
+            data = fh.read(4 << 20)
+        end = data.rfind(b"\n") + 1                          # leave a half-written last line for next time
+        self.events_pos += end
+        for raw in data[:end].decode("utf-8", "replace").splitlines():
+            parts = raw.split("\t", 2)
+            if len(parts) < 2:
+                continue
+            try:
+                ts = dt.datetime.strptime(parts[0], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+            except ValueError:
+                ts = time.time()
+            category, detail = parts[1].strip().lower(), (parts[2] if len(parts) > 2 else "").strip()
+            if category == "save":
+                self.last_game_save = (ts, detail)
+            self.write(ts, f"game {category}", "", detail)
+
+    # ---- save files: every change recorded and every version kept
+    def save_files(self):
+        found, folder = {}, self.cfg.get("SAVE_DIR", "")
+        if folder and os.path.isdir(folder):
+            for name in os.listdir(folder):
+                if name.endswith(".sav"):
+                    try:
+                        st = os.lstat(os.path.join(folder, name))
+                    except OSError:
+                        continue
+                    if not stat.S_ISREG(st.st_mode):
+                        continue
+                    found[name] = (st.st_mtime, st.st_size)
+        return found
+
+    def keep_version(self, name, mtime, digest):
+        """Copy this version of a save into the archive (read-only), unless it is already there."""
+        if self.cfg.get("KEEP_SAVE_VERSIONS", "yes").lower() not in ("yes", "true", "1"):
+            return ""
+        existing = glob.glob(os.path.join(self.versions, f"{name[:-4]}__*__{digest[:12]}.sav"))
+        if existing:
+            return os.path.basename(existing[0])
+        os.makedirs(self.versions, mode=0o750, exist_ok=True)
+        dest = os.path.join(self.versions, f"{name[:-4]}__{utc(mtime):%Y%m%dT%H%M%SZ}__{digest[:12]}.sav")
+        src = os.path.join(self.cfg["SAVE_DIR"], name)
+        if not regular_file(src):
+            return ""
+        shutil.copy2(src, dest, follow_symlinks=False)
+        gid = grp.getgrnam(self.cfg["OWNER_GROUP"]).gr_gid
+        os.chown(dest, 0, gid)
+        os.chmod(dest, 0o440)
+        os.chown(self.versions, 0, gid)
+        return os.path.basename(dest)
+
+    def latest_kept(self, name):
+        found = sorted(glob.glob(os.path.join(self.versions, f"{name[:-4]}__*__*.sav")))
+        return os.path.basename(found[-1]).rsplit("__", 1)[-1][:-4] if found else None
+
+    def baseline_saves(self):
+        files, kept, changed = self.save_files(), 0, []
+        for name, (mtime, size) in sorted(files.items()):
+            try:
+                digest = sha256(os.path.join(self.cfg["SAVE_DIR"], name))
+            except OSError:
+                continue
+            before = self.latest_kept(name)
+            if before and before != digest[:12]:
+                changed.append(name)
+            if before != digest[:12]:
+                self.keep_version(name, mtime, digest)
+                kept += 1
+            self.saves[name] = (mtime, size, digest)
+        if not self.cfg.get("SAVE_DIR"):
+            self.write(time.time(), "saves", "", "SAVE_DIR not set; save files won't be tracked")
+            return
+        self.write(time.time(), "saves", "", f"{len(self.saves)} save files fingerprinted; {kept} version(s) newly kept"
+                   + (f"; changed since they were last kept: {', '.join(changed)}" if changed else ""))
+
+    def check_saves(self):
+        now, files = time.time(), self.save_files()
+        for name, (mtime, size) in sorted(files.items(), key=lambda item: item[1][0]):
+            old = self.saves.get(name)
+            if old and (mtime, size) == old[:2]:
+                continue
+            if now - mtime < SETTLE_S:                        # still being written; look again next poll
+                continue
+            try:
+                digest = sha256(os.path.join(self.cfg["SAVE_DIR"], name))
+            except OSError:
+                continue
+            if old and digest == old[2]:
+                self.saves[name] = (mtime, size, digest)      # touched, content unchanged
+                continue
+            kept = self.keep_version(name, mtime, digest)
+            why = ""
+            if self.last_game_save and -5 <= mtime - self.last_game_save[0] <= SAVE_MATCH_S:
+                why = f" | game reported: {self.last_game_save[1]}"
+            if old:
+                self.write(mtime, "save overwritten", "", f"{name} | {size:,} bytes | sha256 {old[2][:12]} -> {digest[:12]}"
+                           f" | previous version kept, new version kept as {kept or '(versioning off)'}{why}")
+            else:
+                self.write(mtime, "save created", "", f"{name} | {size:,} bytes | sha256 {digest[:12]}"
+                           f" | kept as {kept or '(versioning off)'}{why}")
+            self.saves[name] = (mtime, size, digest)
+        for name in sorted(set(self.saves) - set(files)):
+            old = self.saves.pop(name)
+            self.write(now, "save deleted", "", f"{name} | last version sha256 {old[2][:12]} is kept in the archive")
+
+    def poll(self):
+        """Called every couple of seconds while the game runs."""
+        self.flush_burst(time.time())
+        self.read_game_events()
+        self.check_saves()
+
+    def close(self, reason):
+        self.flush_burst()
+        try:
+            self.read_game_events()
+            self.check_saves()
+        except OSError:
+            pass
+        self.write(time.time(), "session end", "", f"{reason}; {self.count + 1} events in this session")
+        self.fh.close()
+        for dev in self.devices.values():
+            try:
+                dev.close()
+            except OSError:
+                pass
+        archive(self.cfg, self.path, self.first, self.last, self.count)
+
+
+def archive(cfg, path, first, last, count):
+    """Move a finished session into the archive, read-only, and record it in the manifest and an anchor."""
+    arch = cfg["ARCHIVE_DIR"]
+    name = f"session_{utc(first):%Y%m%dT%H%M%SZ}_to_{utc(last):%Y%m%dT%H%M%SZ}.csv"
+    dest = os.path.join(arch, name)
+    if os.path.exists(dest):
+        dest = dest.replace(".csv", f"_{int(time.time())}.csv")
+    os.replace(path, dest)
+    gid = grp.getgrnam(cfg["OWNER_GROUP"]).gr_gid
+    os.chown(dest, 0, gid)
+    os.chmod(dest, 0o440)
+    today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    manifest = os.path.join(arch, "manifest.txt")
+    with open(manifest, "a") as fh:
+        fh.write(f"{today} | {os.path.basename(dest)} | {os.path.getsize(dest):,} bytes | {count:,} events | "
+                 f"{utc(first):%Y-%m-%d %H:%M:%S} UTC | {utc(last):%Y-%m-%d %H:%M:%S} UTC\n")
+    os.chown(manifest, 0, gid)
+    os.chmod(manifest, 0o640)
+    if cfg.get("ANCHOR_DIR"):
+        os.makedirs(cfg["ANCHOR_DIR"], exist_ok=True)
+        anchor = os.path.join(cfg["ANCHOR_DIR"], f"manifest_{today}.txt")
+        if os.path.exists(anchor):
+            anchor = anchor.replace(".txt", f"_{dt.datetime.now(dt.timezone.utc):%H%M%S}.txt")
+        shutil.copyfile(manifest, anchor)
+        os.chmod(anchor, 0o444)
+
+
+def recover(cfg):
+    """Close and archive any session left open by a crash, power cut or restart."""
+    open_dir = os.path.join(cfg["ARCHIVE_DIR"], "open")
+    if not os.path.isdir(open_dir):
+        return
+    for name in sorted(os.listdir(open_dir)):
+        path = os.path.join(open_dir, name)
+        try:
+            with open(path, newline="") as fh:
+                rows = [r for r in csv.reader(fh) if r and r[0] != HEADER[0]]
+            times = [parse_iso(r[0]) for r in rows if len(r) >= 2]
+        except (OSError, ValueError):
+            times = []
+        now = time.time()
+        start = min(times) if times else now
+        with open(path, "a", newline="") as fh:
+            csv.writer(fh).writerow([iso(now), f"{now - start:.3f}", "session end", "",
+                                     "closed on recovery after the recorder stopped unexpectedly"])
+        archive(cfg, path, start, now, len(times) + 1)
+
+
+def main():
+    cfg = load_conf()
+    gid = grp.getgrnam(cfg["OWNER_GROUP"]).gr_gid
+    os.makedirs(cfg["ARCHIVE_DIR"], exist_ok=True)
+    os.chown(cfg["ARCHIVE_DIR"], 0, gid)
+    os.chmod(cfg["ARCHIVE_DIR"], 0o750)
+    recover(cfg)
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(0)))
+    session, missing_since, next_poll = None, None, 0.0
+    try:
+        while True:
+            now = time.time()
+            if now >= next_poll:
+                next_poll = now + POLL_S
+                pid = find_game(cfg["GAME_MATCH"], cfg.get("GAME_EXE", ""))
+                if pid and session is None:
+                    session = Session(cfg, pid)
+                elif session and pid is None:
+                    missing_since = missing_since or now
+                    if now - missing_since >= GRACE_S:
+                        session.close("game closed")
+                        session, missing_since = None, None
+                elif session:
+                    missing_since = None
+                if session:
+                    session.scan_devices()
+                    session.poll()
+            if session and session.devices:
+                ready, _, _ = select.select(list(session.devices.values()), [], [], 0.5)
+                for dev in ready:
+                    session.handle(dev)
+            else:
+                time.sleep(0.5)
+    finally:
+        if session:
+            session.close("recorder stopped")
+
+
+if __name__ == "__main__":
+    main()

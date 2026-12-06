@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Game Access Control (admin)
+Comment=Grant, suspend or revoke access to the game, approve requests, review the access trail
+Exec=gac-admin
+Icon=system-users
+Terminal=false
+Categories=System;Security;

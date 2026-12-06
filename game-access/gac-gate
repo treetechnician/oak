@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""gac-gate - Game Access Control 0.2.1 launch gate.
+
+Steam launch option:   WINEDLLOVERRIDES="dwmapi=n,b" gac-gate %command%
+
+Asks for the player's own password at every start. The access service (gac-daemon, root) checks the password,
+the account's access and lockout, and records the attempt. Only when it answers "allowed" does this program
+start the game command. If the service can't be reached, the game does not start (fails closed).
+"""
+
+import json
+import os
+import pwd
+import socket
+import sys
+
+VERSION = "0.2.1"
+SOCKET = os.environ.get("GAC_SOCKET", "/run/game-access/gac.sock")
+GAME = "Star Trek: Voyager - Across the Unknown"
+
+
+def ask(request, path=SOCKET, timeout=30):
+    """Send one request to the access service and return its answer (a dict)."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(path)
+        s.sendall((json.dumps(request) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    return json.loads(data.decode())
+
+
+def message_for(reply):
+    """What to tell the player, and whether they may try again (pure function, tested)."""
+    r = reply.get("result")
+    if r == "allowed":
+        if reply.get("slots"):
+            return "Access confirmed. Choose the campaign save slot you'll play; the others stay locked.", "choose"
+        return "Access confirmed. Starting the game...", "start"
+    if r == "wrong":
+        left = reply.get("left", 0)
+        return f"Wrong password. {left} attempt{'s' if left != 1 else ''} left before the account is locked.", "retry"
+    if r == "locked":
+        return f"Too many wrong passwords. This account is locked until {reply.get('until', '?')}.\n" \
+               f"An administrator can clear the lockout.", "close"
+    if r == "denied":
+        status = reply.get("status", "no access")
+        if reply.get("pending"):
+            return f"Your account doesn't have access to the game (status: {status}).\n" \
+                   f"Your request {reply['pending']} is waiting for an administrator.", "close"
+        return f"Your account doesn't have access to the game (status: {status}).\n" \
+               f"You can ask an administrator for access.", "request"
+    return reply.get("message", "The access service gave an unexpected answer."), "close"
+
+
+def main():
+    command = sys.argv[1:]
+    if not command:
+        print("Usage: gac-gate <game command>   (Steam: gac-gate %command%)", file=sys.stderr)
+        sys.exit(2)
+    import tkinter as tk
+    from tkinter import ttk
+
+    user = pwd.getpwuid(os.getuid()).pw_name
+    root = tk.Tk()
+    root.title(f"{GAME} - sign in to play")
+    root.resizable(False, False)
+    frame = ttk.Frame(root, padding=16)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=GAME, font=("TkDefaultFont", 12, "bold")).pack(anchor="w")
+    ttk.Label(frame, text=f"Account: {user}\nEnter your password to start the game.\n"
+                          f"Every attempt is recorded in the access trail.", justify="left").pack(anchor="w", pady=(6, 8))
+    pw = tk.StringVar()
+    entry = ttk.Entry(frame, textvariable=pw, show="•", width=34)
+    entry.pack(anchor="w")
+    note = tk.StringVar()
+    ttk.Label(frame, textvariable=note, wraplength=380, justify="left").pack(anchor="w", pady=(8, 4))
+    reason = tk.StringVar()
+    req_row = ttk.Frame(frame)
+    ttk.Label(req_row, text="Reason for the request:").pack(anchor="w")
+    ttk.Entry(req_row, textvariable=reason, width=50).pack(anchor="w")
+    buttons = ttk.Frame(frame)
+    buttons.pack(anchor="e", pady=(8, 0))
+    result = {"start": False, "tried": False}
+
+    def finish(start):
+        result["start"] = start
+        root.destroy()
+
+    def fail_closed(exc):
+        note.set(f"The access service isn't reachable, so the game can't start.\n({exc})")
+        start_btn.state(["disabled"])
+
+    def start():
+        try:
+            reply = ask({"cmd": "launch", "password": pw.get()})
+        except OSError as exc:
+            return fail_closed(exc)
+        result["tried"] = True
+        pw.set("")
+        text, nxt = message_for(reply)
+        note.set(text)
+        if nxt == "start":
+            root.after(600, lambda: finish(True))
+        elif nxt == "choose":
+            show_chooser(reply["slots"])
+        elif nxt == "close":
+            start_btn.state(["disabled"])
+            entry.state(["disabled"])
+        elif nxt == "request":
+            start_btn.state(["disabled"])
+            entry.state(["disabled"])
+            req_row.pack(anchor="w", before=buttons, pady=(4, 0))
+            req_btn.pack(side="left", padx=4)
+
+    slot = tk.StringVar(value="")
+    chooser = ttk.Frame(frame)
+
+    def slot_label(s):
+        state = {"locked": "locked", "checked out": "checked out", "released": f"released for erase ({s['release']})"}
+        files = f"{s['files']} file{'s' if s['files'] != 1 else ''}, last saved {s['last_saved']}" if s["files"] else "empty"
+        return f"Campaign slot {s['slot']}: {files} - {state.get(s['state'], s['state'])}"
+
+    def show_chooser(slots):
+        for w in (entry, start_btn):
+            w.state(["disabled"])
+        ttk.Radiobutton(chooser, text="No campaign slot (Q Trials, or a new campaign in an empty slot). "
+                                      "Progress in an existing campaign won't be saved.",
+                        variable=slot, value="").pack(anchor="w")
+        for s in slots:
+            ttk.Radiobutton(chooser, text=slot_label(s), variable=slot, value=s["slot"]).pack(anchor="w")
+        chooser.pack(anchor="w", before=buttons, pady=(4, 0))
+        play_btn.pack(side="left", padx=4, before=close_btn)
+        erase_btn.pack(side="left", padx=4, before=close_btn)
+
+    warned = {"no_slot": False}
+
+    def play():
+        if not slot.get() and not warned["no_slot"]:
+            warned["no_slot"] = True
+            note.set("No campaign slot is chosen: progress in an existing campaign WON'T be saved (its saves are "
+                     "locked). Choose the campaign you'll play, or press Play again for Q Trials or a new campaign "
+                     "in an empty slot.")
+            return
+        try:
+            reply = ask({"cmd": "checkout", "slot": slot.get()})
+        except OSError as exc:
+            return fail_closed(exc)
+        if reply.get("result") == "ok":
+            note.set("Starting the game..." + (f" Slot {slot.get()} is open until the game closes." if slot.get() else ""))
+            root.after(600, lambda: finish(True))
+        else:
+            note.set(reply.get("message", "Couldn't open that slot."))
+
+    def ask_erase():
+        if not slot.get():
+            note.set("Choose the campaign slot to erase or overwrite, then type a reason and press the button again.")
+            return
+        if not reason.get().strip():
+            req_row.pack(anchor="w", before=buttons, pady=(4, 0))
+            note.set(f"Type the reason for erasing or overwriting slot {slot.get()}, then press the button again.")
+            return
+        try:
+            reply = ask({"cmd": "request_release", "slot": slot.get(), "reason": reason.get()})
+        except OSError as exc:
+            return fail_closed(exc)
+        if reply.get("result") == "ok":
+            note.set(f"Request {reply['request_id']} sent: slot {slot.get()} stays locked until an administrator "
+                     f"approves it. Then start the game again.")
+            erase_btn.state(["disabled"])
+        else:
+            note.set(reply.get("message", "The request wasn't accepted."))
+
+    def request():
+        try:
+            reply = ask({"cmd": "request_access", "reason": reason.get()})
+        except OSError as exc:
+            return fail_closed(exc)
+        if reply.get("result") == "ok":
+            note.set(f"Request {reply['request_id']} sent. An administrator will approve or reject it; "
+                     f"both are recorded.")
+            req_btn.state(["disabled"])
+        else:
+            note.set(reply.get("message", "The request wasn't accepted."))
+
+    def cancel():
+        if not result["tried"]:                 # closed without trying: record it as cancelled
+            try:
+                ask({"cmd": "launch_cancelled"})
+            except OSError:
+                pass
+        finish(False)
+
+    start_btn = ttk.Button(buttons, text="Start game", command=start)
+    req_btn = ttk.Button(buttons, text="Request access", command=request)
+    play_btn = ttk.Button(buttons, text="Play", command=play)
+    erase_btn = ttk.Button(buttons, text="Request erase/overwrite of slot...", command=ask_erase)
+    start_btn.pack(side="left", padx=4)
+    close_btn = ttk.Button(buttons, text="Close", command=cancel)
+    close_btn.pack(side="left", padx=4)
+    entry.bind("<Return>", lambda _e: start())
+    root.protocol("WM_DELETE_WINDOW", cancel)
+    entry.focus_set()
+    root.mainloop()
+    if result["start"]:
+        os.execvp(command[0], command)
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
