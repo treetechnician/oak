@@ -2,7 +2,7 @@
 
 *Philip Thompson · December 2026*
 
-**FDA 21 CFR Part 11 audit trails, built in-house where the vendor provided none, and tested by trying to break them.**
+**FDA 21 CFR Part 11 audit trails, built in-house where the vendor provided none, and verified by challenge testing.**
 
 🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [7-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🤖 [Meet the AI](overview/ai-reviewer.png) · 🏢 [If it were a lab](overview/lab-network.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
 
@@ -15,7 +15,7 @@
 - **Across operating systems.** Users and data access on **Linux** (Pop!_OS) are administered from **Windows** over SSH, in real time: the data owner can sign off a protected data file from Windows, and Linux records the change as made remotely, with its address.
 - **The proof.** Each program was tested by deliberately doing the wrong thing, then checking that the trail caught it. Every decision, test and failure was logged as it happened.
 
-## Tested by trying to break it
+## Verified by challenge testing
 
 | | |
 | --- | --- |
