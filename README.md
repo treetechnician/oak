@@ -49,6 +49,8 @@ On 5 December the model wrote 177,317 where the facts said 177,316; the check fl
 | **Record keeping** | 16 versions logged in a running change history, each with what was asked for, what changed, and how it was checked |
 | **Timeline** | 30 November to 2 December 2026 (foundation) · 5 to 6 December 2026 (next generation) |
 
+![The foundation's architecture, for the work instrument](design-plan/architecture.png)
+
 - **Fixes the failure that sank the last attempt.** Each default that silently deleted audit history is changed once, at install. Logs are never deleted, missed days catch up at the next startup, and a filling disk raises an early warning well before logging could pause.
 - **Makes the history checkable.** Every archived day gets a manifest line (size, event count, first and last event), and a dated copy of the manifest goes off the system. A rewritten manifest no longer matches its anchors, and the viewer checks this every time it opens.
 - **Reviews access the modern way.** Not just failed logins: who got in, by which route, and every program they ran on the qualified system, not only the GMP application. Data-file deletes and overwrites, exports, USB devices, user accounts, configuration and clock changes are recorded too.
