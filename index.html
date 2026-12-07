@@ -112,11 +112,11 @@
     <p class="by">Philip Thompson</p>
     <p class="pitch">FDA Part 11 audit trails, built in-house where the vendor provided none. Tested by trying to break them.</p>
     <p class="by">The data owner, the person responsible for the data, sees who touched it, decides who may, and can prove both.</p>
-    <a class="aifeature" href="#ai-reviewer"><span class="feat" style="background:#fff;color:#111">FEATURED</span><div><b>Meet the AI audit trail reviewer</b><br><span>A local AI drafts the daily review; code checks every word; a person decides.</span></div></a>
+    <a class="aifeature" href="#ai-reviewer"><span class="feat" style="background:#fff;color:#111">FEATURED</span><div><b>Meet the AI audit trail reviewer</b><br><span>A local AI that writes the daily audit trail review, citing every event.</span></div></a>
     <div class="buttons">
       <a class="btn solid" href="overview/one-page-summary.pdf">One-page summary</a>
       <a class="btn" href="slides/slide-deck.pdf">6-slide deck</a>
-      <a class="btn" href="#ai-reviewer">How it uses AI</a>
+      <a class="btn" href="#ai-reviewer">Meet the AI</a>
       <a class="btn" href="https://github.com/treetechnician/oak">Code and records</a>
     </div>
   </section>
@@ -148,22 +148,15 @@
 
   <section class="tile w4 stage featured" id="ai-reviewer">
     <span class="feat">FEATURED · AI · A0.2.2</span>
-    <p class="eyebrow">How it uses AI</p>
+    <p class="eyebrow">The AI</p>
     <h2 class="lead" style="font-size:38px;margin-top:-6px">Meet the AI audit trail reviewer</h2>
-    <h2 class="lead" style="font-size:24px">Here's how it uses AI: code finds the facts, AI words them, code checks every word, and a person decides.</h2>
-    <p class="muted" style="font-size:16px;max-width:900px">Each day, a local AI model drafts the reviewer's summary of the audit trail in plain English. It runs on this computer only, sees counted facts rather than raw logs, and cites the event behind every sentence. Code then checks each citation and number before the reviewer reads it.</p>
-    <a href="overview/ai-reviewer.png"><img src="overview/ai-reviewer.png" alt="How the AI audit trail reviewer uses AI: export, code counts facts, local AI words them, code checks, a person decides; with a worked example where the AI wrote 177,317 and the check caught it" style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff;display:block"></a>
-    <div class="aiq">
-      <div><b>What the AI does</b><span>Turns counted facts into short, plain sentences, each ending with the event IDs it's based on.</span></div>
-      <div><b>What the AI never does</b><span>See raw log rows, send anything off the computer, edit the trail, or approve, sign or decide.</span></div>
-      <div><b>Why trust the draft</b><span>Seven automatic checks, the facts printed under every draft, and a header recording the input's SHA-256, model, settings and prompt version.</span></div>
-      <div><b>For the data owner</b><span>A readable daily summary of who did what, pointing straight to the evidence. A starting point, never a conclusion.</span></div>
-    </div>
+    <p style="font-size:18px;max-width:960px">The AI is the whole pipeline: code prepares the day's facts from the audit trail and checks the work, and a language model, <b>qwen3.5:4b</b>, running locally, writes the review in plain English, citing the events behind every statement. The model is its face. The reviewer signs off.</p>
+    <a href="overview/ai-reviewer.png"><img src="overview/ai-reviewer.png" alt="Meet the AI: qwen3.5:4b, running locally, reads the day's facts and writes the cited daily review; citations are checked and the reviewer signs off. Real run: it wrote 177,317, the facts said 177,316, and the check flagged it." style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff;display:block"></a>
     <div class="aishots">
-      <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md"><img src="screenshots/next-generation/16-ai-draft-check-failed.png" alt="AI draft marked CITATION CHECK FAILED: the model wrote 177,317, the facts say 177,316"><p class="cap"><b>Caught:</b> the AI wrote 177,317; the facts say 177,316. The draft is flagged at the top.</p></a>
-      <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md"><img src="screenshots/next-generation/17-ai-draft-check-passed.png" alt="AI draft that passed: 17 citations found, all numbers match"><p class="cap"><b>Passed:</b> 17 citations, all found; every number matches. The header makes the run repeatable.</p></a>
+      <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md"><img src="screenshots/next-generation/16-ai-draft-check-failed.png" alt="The AI's review marked CITATION CHECK FAILED: it wrote 177,317, the facts say 177,316"><p class="cap"><b>Flagged:</b> the model wrote 177,317; the facts say 177,316. The review is marked at the top.</p></a>
+      <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md"><img src="screenshots/next-generation/17-ai-draft-check-passed.png" alt="The AI's review passing: 17 citations found, all numbers match"><p class="cap"><b>Passed:</b> 17 citations, all found; every number matches. The header records the model, settings and prompt, so the run can be repeated.</p></a>
     </div>
-    <p class="muted" style="font-size:14px">Model qwen3.5:4b through Ollama on 127.0.0.1, temperature 0, fixed seed, 4,096-token context; prompts are versioned and never edited once used. 33 known-answer tests. Home and test data only: not for the qualified work instrument. <a href="https://github.com/treetechnician/oak/blob/main/ai-review-summarizer/README.md">How it works, in full</a>.</p>
+    <p class="muted" style="font-size:14px">Ollama on 127.0.0.1 · temperature 0, fixed seed, 4,096-token context · versioned prompts · 33 known-answer tests · home and test data only. <a href="https://github.com/treetechnician/oak/blob/main/ai-review-summarizer/README.md">Full details</a>.</p>
   </section>
 
   <section class="tile dark w4 stage">
