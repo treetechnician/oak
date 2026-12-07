@@ -70,6 +70,10 @@ Built at home on Linux (Pop!_OS), administered from Windows 11, to show what cou
 
 ![How the next generation fits together](overview/architecture.png)
 
+**Permissions by user group.** Who may do what, in every application: Operator, System Administrator, Data Owner, Local Admin and System.
+
+![Permissions by user group](overview/permissions.png)
+
 **Network and data flow.** One encrypted way in, from the home network only: Windows reaches Linux by SSH on port 22, through the firewall and a single relay command. No audit data goes out.
 
 ![Network and data flow](overview/network.png)
