@@ -2,9 +2,11 @@
 
 *Philip Thompson · December 2026*
 
+> **Next feature:** real-time change control via the Governance Console's Starfleet Command interface. Approved captain's orders reach a Starfleet Command panel beside the game in seconds, and the AI audit trail review is reconciled against them. [Read the design plan](governance/design-plan.md)
+
 **Part 11-style audit trails, designed in-house where the vendor provided none, built at home and verified by challenge testing.**
 
-🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [7-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🤖 [Meet the AI](overview/ai-reviewer.png) · 🏢 [If it were a lab](overview/lab-network.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
+🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [9-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🤖 [Meet the AI](overview/ai-reviewer.png) · 🏢 [If it were a lab](overview/lab-network.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
 
 ## The 30-second version
 
@@ -51,7 +53,7 @@ On 5 December the model wrote 177,317 where the facts said 177,316; the check fl
 
 ![The foundation's architecture, as designed for the work instrument](design-plan/architecture.png)
 
-- **Keeps every record.** Each default that could silently delete audit history is changed once, at install. Logs are never deleted, missed days catch up at the next startup, and a filling disk raises an early warning well before logging could pause.
+- **Keeps every record.** An earlier in-house attempt could fail before getting this far: capture the right events, then lose them to default log settings. Here, each default that could silently delete audit history is changed once, at install. Logs are never deleted, missed days catch up at the next startup, and a filling disk raises an early warning well before logging could pause.
 - **Makes the history checkable.** Every archived day gets a manifest line (size, event count, first and last event), and a dated copy of the manifest (an anchor) goes to a network share; at home, a separate folder stands in for it. A rewritten manifest no longer matches its anchors, and the viewer checks this every time it opens. The manifest holds sizes and counts, not fingerprints, so it shows a missing or resized file, not a same-size edit.
 - **Reviews access the modern way.** Not just failed logins: who got in, by which route, and every program they ran on the qualified system, not only the GMP application. Data-file deletes and overwrites, exports, USB devices, user accounts, configuration and clock changes are recorded too.
 - **Gives reviewers records to order, not raw logs.** A read-only desktop viewer with filters by period, time of day, person, session, category and text, with exceptions flagged. Exports are labeled “not a GMP record” and list the exact archive files they came from.
@@ -96,7 +98,7 @@ Built at home on Linux (Pop!_OS), administered from Windows 11, to show what cou
 ## Documents
 
 - 📄 **[One-page summary (PDF, US Letter)](overview/one-page-summary.pdf)**: the whole project on one printable page
-- 📊 **[Slide deck (PDF)](slides/slide-deck.pdf)**: a 7-slide summary of the whole project
+- 📊 **[Slide deck (PDF)](slides/slide-deck.pdf)**: a 9-slide summary of the whole project, with five habits for using AI at work
 - 📐 **[Design plan](design-plan/design-plan.md)**: the foundation's architecture, what is recorded, the daily archive, manifest and anchors, and data loss prevention
 - 📝 **[Change history (PDF)](change-history/change-history.pdf)**: every version of the foundation and of the AI review summarizer, what was asked for, what changed, and how it was checked, with late entries dated 6 December
 - ✅ **[Automated check results, 0.9.2 (text)](change-history/qc-results-2026-12-01.txt)**: 89 of 89 passed, 1 December 2026, as the check script wrote them

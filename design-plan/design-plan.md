@@ -4,7 +4,7 @@
 
 ## Purpose and scope
 
-The prototype lab instrument runs CentOS, and its vendor software has no Part 11 audit trail. This design adds one without touching the vendor software.
+The lab instrument runs Linux, and its vendor provides no audit trail functions. This design adds one without touching the vendor software.
 
 The lab system runs Linux’s built-in audit system (auditd) and one daily job. Together they quietly record who does what on the qualified instrument, keep a daily archive with a manifest, and show records to order on screen. Everything is installed on the lab system and qualified in place. The records to order are inputs: the reviewer uses them to write the GMP Audit Trail Report in the central qualified system.
 
@@ -89,7 +89,7 @@ The reviewer logs in at the instrument or by remote desktop and opens the read-o
 
 ## Data loss prevention
 
-The previous attempt captured the right events, then lost them to default settings. Each default below is changed once at installation, so no ongoing maintenance is needed.
+An earlier in-house attempt could fail before getting this far: capture the right events, then lose them to default settings. Each default below is changed once at installation, so records aren't lost that way, and no ongoing maintenance is needed.
 
 | Default behavior | In this design |
 | --- | --- |
@@ -97,7 +97,7 @@ The previous attempt captured the right events, then lost them to default settin
 | A low disk silently pauses logging while the instrument keeps running | Early disk warning; the last-resort action is decided with QA |
 | The kernel holds only 64 events before auditd starts at boot | Boot with `audit=1 audit_backlog_limit=8192` |
 | Missed days if the computer is off at midnight | The daily job also runs at every startup and catches up |
-| No proof the history wasn’t changed | Daily manifest, plus anchor copies off the system that must match it |
+| No proof the history wasn’t changed | Daily manifest (sizes and event counts), plus anchor copies off the system that must match it |
 | Login history in other system logs ages out in weeks | Rely only on auditd events |
 | Numeric user IDs can be reused | Never reuse user IDs |
 
@@ -127,7 +127,7 @@ The audit trail app records its own release notes. Every change gets a version n
 
 **Open questions**
 
-- Which CentOS version does the instrument run (`cat /etc/os-release`)? CentOS 7 reached end of life in June 2024; Stream 9 runs to May 2027.
+- Which Linux distribution and version does the instrument run (`cat /etc/os-release`)? Check its end-of-life date: a release past it gets no security updates.
 - How large must the audit log filesystem be for the full retention period?
 - Does the vendor software act under the operator’s own account? Test: delete a file through it and check `auid`. If it runs under a shared account, the audit trail can’t name the person.
 - Where should the anchors go on the share, and who can read them?
