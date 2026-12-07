@@ -1,0 +1,4 @@
+# PAM service for the Governance core (electronic signatures on captain's orders).
+# Uses only the system password; lockout and recording are done by the governance service itself.
+auth     required   pam_unix.so
+account  required   pam_unix.so

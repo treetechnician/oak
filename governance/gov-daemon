@@ -1,0 +1,655 @@
+#!/usr/bin/env python3
+"""gov-daemon - Governance core G0.1.0 (root service): the orders register for captain's orders.
+
+Real-time change control for one lab system, with a register that follows the project's Event ID Standard 1.0
+(event IDs, gapless sequence, SHA-256 hash chain, anchors). In the Star Trek Command module an approved change is a
+captain's order, CC-YYYY-NNN.
+
+The daemon is the only writer of the orders register. Clients (the gov tool now; the Windows Governance Console in
+stage 3 and the Starfleet Command panel in stage 4) talk to it over a local socket. Every signature is the signer's
+own account name and system password (two components), checked here against PAM and the signer's role group:
+  * Data Owner (data-owners): requests an order, or its rescission;
+  * Quality (quality): approves or rejects a request; Starfleet Command, in the module's words;
+  * Captain (stv-players): acknowledges an approved order; it applies from that moment.
+No one decides on their own request. Anyone in both the data-owners and quality groups may neither request nor
+decide, and System Administrators (trail-admins) may do neither. Wrong passwords are counted and lock the signer out.
+
+  sudo gov-daemon --verify      check the hash chain, sequence and anchors, then exit
+"""
+
+import csv
+import ctypes
+import ctypes.util
+import datetime as dt
+import grp
+import hashlib
+import io
+import json
+import os
+import pwd
+import signal
+import socket
+import socketserver
+import struct
+import sys
+import threading
+import time
+
+VERSION = "G0.1.0"
+CONF = "/etc/governance.conf"
+CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
+APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
+       "signer", "signer_name", "meaning", "detail"]
+HEADER = CORE + APP
+TYPES = ("Priority", "Limit", "Prohibition", "Required choice")
+RISKS = ("High", "Medium", "Low")
+MEANINGS = {
+    "request": "Requested: captain's order {id}",
+    "rescind": "Requested: rescission of captain's order {target}",
+    "approve": "Approved: captain's order {id}",
+    "approve_rescind": "Approved: rescission of captain's order {target}",
+    "reject": "Rejected: request {id}",
+    "acknowledge": "Acknowledged: captain's order {id} received and understood",
+}
+
+
+# ------------------------------------------------------------------ configuration
+def load_config(path=CONF):
+    cfg = {"LAB_SYSTEMS": "Star Trek: Voyager - Across the Unknown", "MODULE_NAME": "Star Trek Command",
+           "OWNERS_GROUP": "data-owners", "QUALITY_GROUP": "quality", "CAPTAINS_GROUP": "stv-players",
+           "ADMINS_GROUP": "trail-admins", "REGISTER_DIR": "/var/log/governance", "STATE_DIR": "/var/lib/governance",
+           "SOCKET": "/run/governance/gov.sock", "ANCHOR_DIR": "", "ANCHOR_OWNER": "", "SOURCE": "POPOS1-GOV-01",
+           "MAX_FAILURES": "5", "FAILURE_WINDOW_MIN": "15", "LOCKOUT_MIN": "15", "PAM_SERVICE": "governance",
+           "ACK_FINDING_MIN": "10"}
+    if os.path.exists(path):
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    cfg[k.strip()] = v.strip().strip('"')
+    return cfg
+
+
+# ------------------------------------------------------------------ PAM (system password check), standard library only
+PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON = 1, 2
+
+
+class PamMessage(ctypes.Structure):
+    _fields_ = [("msg_style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+
+
+class PamResponse(ctypes.Structure):
+    _fields_ = [("resp", ctypes.c_void_p), ("resp_retcode", ctypes.c_int)]
+
+
+CONV_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.POINTER(PamMessage)),
+                             ctypes.POINTER(ctypes.POINTER(PamResponse)), ctypes.c_void_p)
+
+
+class PamConv(ctypes.Structure):
+    _fields_ = [("conv", CONV_FUNC), ("appdata_ptr", ctypes.c_void_p)]
+
+
+def pam_check(user, password, service):
+    """True if the system accepts this account's password (and the account is usable)."""
+    libpam = ctypes.CDLL(ctypes.util.find_library("pam") or "libpam.so.0")
+    libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+    libc.calloc.restype, libc.calloc.argtypes = ctypes.c_void_p, [ctypes.c_size_t, ctypes.c_size_t]
+    libc.strdup.restype, libc.strdup.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
+    libpam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(PamConv), ctypes.POINTER(ctypes.c_void_p)]
+    libpam.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    libpam.pam_acct_mgmt.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    libpam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    secret = password.encode()
+
+    @CONV_FUNC
+    def conv(n, messages, response, _data):
+        block = libc.calloc(n, ctypes.sizeof(PamResponse))
+        replies = ctypes.cast(block, ctypes.POINTER(PamResponse))
+        for i in range(n):
+            if messages[i].contents.msg_style in (PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON):
+                replies[i].resp = libc.strdup(secret)
+                replies[i].resp_retcode = 0
+        response[0] = replies
+        return 0
+
+    handle = ctypes.c_void_p()
+    conversation = PamConv(conv, None)
+    rv = libpam.pam_start(service.encode(), user.encode(), ctypes.byref(conversation), ctypes.byref(handle))
+    if rv != 0:
+        return False
+    rv = libpam.pam_authenticate(handle, 0)
+    if rv == 0:
+        rv = libpam.pam_acct_mgmt(handle, 0)
+    libpam.pam_end(handle, rv)
+    return rv == 0
+
+
+# ------------------------------------------------------------------ register
+def escape(value):
+    return str(value).replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def chain_text(row):
+    """Event ID Standard 1.0, section 6: core fields 1-9 then application fields, tab-joined."""
+    return "\t".join(escape(row.get(k, "")) for k in CORE[:9] + APP)
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def full_name(user):
+    try:
+        return pwd.getpwnam(user).pw_gecos.split(",")[0] or user
+    except KeyError:
+        return user
+
+
+def members(group):
+    try:
+        g = grp.getgrnam(group)
+    except KeyError:
+        return set()
+    return set(g.gr_mem) | {p.pw_name for p in pwd.getpwall() if p.pw_gid == g.gr_gid}
+
+
+def read_rows(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return [r for r in csv.DictReader(fh) if r.get("event_id")]
+
+
+class Register:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.lock = threading.RLock()
+        self.path = os.path.join(cfg["REGISTER_DIR"], "orders-register.csv")
+        self.state_path = os.path.join(cfg["STATE_DIR"], "state.json")
+        os.makedirs(cfg["REGISTER_DIR"], exist_ok=True)
+        os.makedirs(cfg["STATE_DIR"], mode=0o700, exist_ok=True)
+        self.state = self.load_state()
+        self.reconcile()
+
+    def load_state(self):
+        try:
+            with open(self.state_path) as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return {"seq": 0, "last_hash": "", "genesis": "", "orders": {}, "next_order": {}, "failures": {},
+                    "locked_until": {}, "groups": {}}
+
+    def save_state(self):
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(self.state, fh, indent=1)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, self.state_path)
+
+    def rows(self):
+        return read_rows(self.path)
+
+    def reconcile(self):
+        """The register is authoritative: bring the state's sequence and last hash in line with it."""
+        notes = []
+        if os.path.exists(self.path) and os.path.getsize(self.path):
+            with open(self.path, "rb") as fh:
+                fh.seek(-1, 2)
+                if fh.read(1) != b"\n":
+                    with open(self.path, "a") as out:
+                        out.write("\n")
+                    notes.append("the last record was not completely written (incomplete line left in place)")
+        good = [r for r in self.rows() if r.get("hash") and r["event_id"].startswith(self.cfg["SOURCE"] + "-")]
+        if good:
+            last = good[-1]
+            seq = int(last["event_id"].rsplit("-", 1)[1])
+            if seq != self.state["seq"] or last["hash"] != self.state["last_hash"]:
+                notes.append(f"state file differed from the register (state {self.state['seq']}, register {seq}); register used")
+                self.state["seq"], self.state["last_hash"] = seq, last["hash"]
+        if not os.path.exists(self.path):
+            with open(self.path, "w", newline="", encoding="utf-8") as fh:
+                csv.writer(fh).writerow(HEADER)
+        self.fix_permissions()
+        if not self.state["seq"]:
+            now = dt.datetime.now(dt.timezone.utc)
+            genesis = f"GENESIS\t{self.cfg['SOURCE']}\t{now:%Y-%m-%dT%H:%M:%S.}{now.microsecond // 1000:03d}Z"
+            self.state["genesis"], self.state["last_hash"] = genesis, sha(genesis)
+            self.write("system", "register started", self.cfg["SOURCE"], "success",
+                       detail=f"Governance core {VERSION}; genesis text: {genesis.replace(chr(9), ' ')}")
+        for note in notes:
+            self.write("system", "register check at start", self.path, "warning", detail=note)
+
+    def fix_permissions(self):
+        """The file is readable by root and administrators; Data Owners and Quality read it through the service."""
+        try:
+            gid = grp.getgrnam(self.cfg["ADMINS_GROUP"]).gr_gid
+        except KeyError:
+            gid = 0
+        for path, mode in ((self.cfg["REGISTER_DIR"], 0o750), (self.path, 0o640)):
+            try:
+                os.chown(path, 0, gid)
+                os.chmod(path, mode)
+            except OSError:
+                pass
+
+    def write(self, person, action, obj, result, source_ref="", **app):
+        with self.lock:
+            seq = self.state["seq"] + 1
+            now = dt.datetime.now().astimezone()
+            utc = now.astimezone(dt.timezone.utc)
+            off = now.strftime("%z")
+            row = {k: "" for k in HEADER}
+            row.update({"event_id": f"{self.cfg['SOURCE']}-{seq:012d}",
+                        "time_utc": f"{utc:%Y-%m-%dT%H:%M:%S.}{utc.microsecond // 1000:03d}Z",
+                        "utc_offset": f"{off[:3]}:{off[3:]}", "person": person, "action": action, "object": obj,
+                        "result": result, "source_ref": source_ref, "prev_hash": self.state["last_hash"],
+                        "time_local": f"{now:%Y-%m-%d %H:%M:%S %Z}",
+                        "full_name": full_name(person) if person != "system" else ""})
+            row.update({k: str(v) for k, v in app.items()})
+            row["hash"] = sha(chain_text(row))
+            buf = io.StringIO()
+            csv.writer(buf).writerow([row[k] for k in HEADER])
+            with open(self.path, "a", newline="", encoding="utf-8") as fh:
+                fh.write(buf.getvalue())
+                fh.flush()
+                os.fsync(fh.fileno())
+            self.state["seq"], self.state["last_hash"] = seq, row["hash"]
+            self.save_state()
+            self.anchor(row)
+            return row
+
+    def anchor(self, row):
+        line = f"{row['time_utc']}\t{row['event_id']}\t{row['hash']}\n"
+        with open(os.path.join(self.cfg["REGISTER_DIR"], "anchors.txt"), "a") as fh:
+            fh.write(line)
+        folder = self.cfg.get("ANCHOR_DIR")
+        if folder:
+            try:
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, f"orders-anchor_{row['time_utc'][:10]}.txt")
+                with open(path, "a") as fh:
+                    fh.write(line)
+                owner = self.cfg.get("ANCHOR_OWNER")
+                if owner:
+                    p = pwd.getpwnam(owner)
+                    os.chown(folder, p.pw_uid, p.pw_gid)
+                    os.chown(path, p.pw_uid, p.pw_gid)
+                    os.chmod(path, 0o444)
+            except OSError:
+                pass
+
+
+def verify(cfg, rows=None):
+    """Check every hash, the chain, the sequence and the anchors. Returns (ok, findings, count)."""
+    path = os.path.join(cfg["REGISTER_DIR"], "orders-register.csv")
+    rows = rows if rows is not None else read_rows(path)
+    findings, prev, expect = [], None, 1
+    for r in rows:
+        eid = r["event_id"]
+        try:
+            seq = int(eid.rsplit("-", 1)[1])
+        except ValueError:
+            findings.append(f"{eid}: not a valid event ID")
+            continue
+        if seq != expect:
+            findings.append(f"{eid}: sequence gap or repeat (expected {expect})")
+        expect = seq + 1
+        if sha(chain_text(r)) != r["hash"]:
+            findings.append(f"{eid}: content does not match its fingerprint (edited after it was written)")
+        if prev is None:
+            genesis = r.get("detail", "").split("genesis text: ", 1)[-1].replace(" ", "\t", 2)
+            if sha(genesis) != r["prev_hash"]:
+                findings.append(f"{eid}: first event does not start from the recorded genesis text")
+        elif r["prev_hash"] != prev:
+            findings.append(f"{eid}: chain broken (previous fingerprint does not match)")
+        prev = r["hash"]
+    anchors = os.path.join(cfg["REGISTER_DIR"], "anchors.txt")
+    if rows and os.path.exists(anchors):
+        with open(anchors) as fh:
+            lines = [l.split("\t") for l in fh.read().splitlines() if l.strip()]
+        known = {r["event_id"]: r["hash"] for r in rows}
+        for _, eid, h in lines:
+            if eid not in known:
+                findings.append(f"anchor lists {eid}, which is missing from the register (events removed?)")
+            elif known[eid] != h:
+                findings.append(f"anchor fingerprint for {eid} does not match the register")
+    return (not findings), findings, len(rows)
+
+
+# ------------------------------------------------------------------ orders
+def check_clauses(kind, c):
+    """Validate an order's parameters; return (clean clauses, plain-English text) or raise ValueError."""
+    s = lambda k: str(c.get(k, "")).strip()
+    if kind == "Priority":
+        what = s("kind")
+        if what not in ("research", "building") or not s("first") or not s("then") or s("first") == s("then"):
+            raise ValueError("A priority names two different research projects or two different rooms, first and then.")
+        noun = "research" if what == "research" else "room"
+        verb = "Complete" if what == "research" else "Build"
+        return {"kind": what, "first": s("first"), "then": s("then")}, f"{verb} {noun} {s('first')} before {noun} {s('then')}."
+    if kind == "Limit":
+        try:
+            pct = int(s("min_success_pct"))
+        except ValueError:
+            raise ValueError("A limit gives the lowest allowed away-mission success chance, as a whole number.")
+        if not 1 <= pct <= 100:
+            raise ValueError("The success chance must be from 1 to 100.")
+        return {"min_success_pct": pct}, f"No away mission below {pct}% success chance."
+    if kind == "Prohibition":
+        if s("rule") == "no combat unless ambushed":
+            return {"rule": "no combat unless ambushed"}, "No combat unless ambushed."
+        if s("event") and s("option"):
+            return {"event": s("event"), "option": s("option")}, f'Never choose "{s("option")}" at "{s("event")}".'
+        raise ValueError('A prohibition is either "no combat unless ambushed" or an option never to choose at an event.')
+    if kind == "Required choice":
+        if s("event") and s("option"):
+            return {"event": s("event"), "option": s("option")}, f'At "{s("event")}", choose "{s("option")}".'
+        raise ValueError("A required choice names the event and the option to choose.")
+    raise ValueError(f"Unknown order type. Choose one of: {', '.join(TYPES)}.")
+
+
+class Service:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.register = Register(cfg)
+        self.st = self.register.state
+        for key, empty in (("orders", {}), ("next_order", {}), ("failures", {}), ("locked_until", {}), ("groups", {})):
+            self.st.setdefault(key, empty)
+        self.check_groups()
+
+    def W(self, *a, **k):
+        return self.register.write(*a, **k)
+
+    def labs(self):
+        return [x.strip() for x in self.cfg["LAB_SYSTEMS"].split(",") if x.strip()]
+
+    # -- signatures
+    def locked(self, user):
+        until = self.st["locked_until"].get(user, 0)
+        return until if until > time.time() else 0
+
+    def fail(self, user, context, where):
+        now = time.time()
+        window = float(self.cfg["FAILURE_WINDOW_MIN"]) * 60
+        fails = [t for t in self.st["failures"].get(user, []) if now - t < window] + [now]
+        self.st["failures"][user] = fails
+        left = int(self.cfg["MAX_FAILURES"]) - len(fails)
+        self.W(user, f"{context} refused", user, "failed",
+               detail=f"wrong password ({len(fails)} of {self.cfg['MAX_FAILURES']}){where}")
+        if left <= 0:
+            until = now + float(self.cfg["LOCKOUT_MIN"]) * 60
+            self.st["locked_until"][user] = until
+            self.st["failures"][user] = []
+            self.W(user, "signer locked out", user, "locked",
+                   detail=f"{self.cfg['MAX_FAILURES']} wrong passwords within {self.cfg['FAILURE_WINDOW_MIN']} min; "
+                          f"locked until {dt.datetime.fromtimestamp(until):%H:%M:%S}{where}")
+        self.register.save_state()
+        return max(left, 0)
+
+    def password_ok(self, user, password, context, where):
+        until = self.locked(user)
+        if until:
+            self.W(user, f"{context} refused", user, "locked",
+                   detail=f"signer locked out until {dt.datetime.fromtimestamp(until):%H:%M:%S}{where}")
+            return "locked", until
+        if pam_check(user, password, self.cfg["PAM_SERVICE"]):
+            self.st["failures"].pop(user, None)
+            self.register.save_state()
+            return "ok", 0
+        left = self.fail(user, context, where)
+        return ("locked", self.locked(user)) if left == 0 else ("wrong", left)
+
+    def role_problem(self, signer, role):
+        """None if the signer may act in this role, else the reason (separation of duties)."""
+        owners, quality = members(self.cfg["OWNERS_GROUP"]), members(self.cfg["QUALITY_GROUP"])
+        admins, captains = members(self.cfg["ADMINS_GROUP"]), members(self.cfg["CAPTAINS_GROUP"])
+        if role in ("owner", "quality"):
+            if signer in admins:
+                return "separation of duties: a System Administrator may not request or decide on orders"
+            if signer in owners and signer in quality:
+                return "separation of duties: someone in both the Data Owner and Quality roles may neither request nor decide"
+        if role == "owner" and signer not in owners:
+            return "only a Data Owner may request an order or its rescission"
+        if role == "quality" and signer not in quality:
+            return "only Quality may approve or reject a request"
+        if role == "captain" and signer not in captains:
+            return "only the captain (a player of the lab system) may acknowledge an order"
+        return None
+
+    def refuse(self, signer, action, oid, why, where, **extra):
+        self.W(signer or "(none)", f"{action} refused", oid or "(new order)", "denied", order_id=oid or "",
+               detail=why + where, **extra)
+        return {"result": "denied", "message": why[0].upper() + why[1:] + "."}
+
+    def new_id(self):
+        year = str(dt.date.today().year)
+        n = self.st["next_order"].get(year, 1)
+        self.st["next_order"][year] = n + 1
+        return f"CC-{year}-{n:03d}"
+
+    def summary(self, o):
+        keys = ("id", "type", "lab_system", "risk", "text", "until", "state", "requested_by", "decided_by",
+                "acknowledged_by", "acknowledged_at", "target", "reason")
+        return {k: o.get(k, "") for k in keys}
+
+    # -- requests
+    def handle(self, req, uid, origin="local"):
+        caller = pwd.getpwuid(uid).pw_name
+        where = f"; entered by desktop account {caller}" + (f"; {origin}" if origin != "local" else "")
+        cmd = req.get("cmd")
+        self.expire()
+        if cmd == "orders":
+            return {"result": "ok", "module": self.cfg["MODULE_NAME"], "labs": self.labs(),
+                    "orders": [self.summary(o) for o in self.st["orders"].values()]}
+        if cmd == "verify":
+            ok, findings, n = verify(self.cfg)
+            return {"result": "ok", "intact": ok, "findings": findings, "count": n}
+        if cmd == "trail":
+            readers = members(self.cfg["OWNERS_GROUP"]) | members(self.cfg["QUALITY_GROUP"]) | members(self.cfg["ADMINS_GROUP"])
+            if caller not in readers and uid != 0:
+                return {"result": "denied", "message": "Only Data Owners, Quality and administrators may read the register."}
+            rows = self.register.rows()[-int(req.get("last", 30)):]
+            return {"result": "ok", "rows": rows}
+        signer = str(req.get("signer", "")).strip()
+        reason = str(req.get("reason", "")).strip()
+        password = str(req.get("password", ""))
+        if cmd in ("request", "rescind"):
+            return self.request(cmd, signer, password, reason, req, where)
+        if cmd in ("approve", "reject"):
+            return self.decide(cmd, signer, password, reason, str(req.get("order_id", "")).strip(), where)
+        if cmd == "acknowledge":
+            return self.acknowledge(signer, password, str(req.get("order_id", "")).strip(), where)
+        return {"result": "error", "message": "Unknown command."}
+
+    def request(self, cmd, signer, password, reason, req, where):
+        if not reason:
+            return {"result": "error", "message": "A reason is required."}
+        target, o = "", None
+        if cmd == "request":
+            kind, lab, risk = req.get("type", ""), req.get("lab_system", ""), req.get("risk", "")
+            until = str(req.get("until", "")).strip()
+            if lab not in self.labs():
+                return {"result": "error", "message": f"Unknown lab system. Choose one of: {', '.join(self.labs())}."}
+            if risk not in RISKS:
+                return {"result": "error", "message": "Risk class must be High, Medium or Low."}
+            if until:
+                try:
+                    if dt.date.fromisoformat(until) < dt.date.today():
+                        return {"result": "error", "message": "The end date is in the past."}
+                except ValueError:
+                    return {"result": "error", "message": "End date must be YYYY-MM-DD, or empty for until rescinded."}
+            try:
+                clauses, text = check_clauses(kind, req.get("clauses") or {})
+            except ValueError as exc:
+                return {"result": "error", "message": str(exc)}
+        else:
+            target = str(req.get("order_id", "")).strip()
+            o = self.st["orders"].get(target)
+            if not o or o.get("type") == "Rescission" or o["state"] not in ("approved", "acknowledged"):
+                return {"result": "error", "message": f"{target} is not an order in force."}
+            if any(x.get("target") == target and x["state"] == "requested" for x in self.st["orders"].values()):
+                return {"result": "error", "message": f"A rescission of {target} is already waiting for Quality."}
+            kind, lab, risk, until, clauses = "Rescission", o["lab_system"], o["risk"], "", {}
+            text = f"Rescind {target}: {o['text']}"
+        why = self.role_problem(signer, "owner")
+        if why:
+            return self.refuse(signer, "request" if cmd == "request" else "rescission request", "", why, where, reason=reason)
+        res, info = self.password_ok(signer, password, "signature", where)
+        if res != "ok":
+            return {"result": res, "left": info if res == "wrong" else 0}
+        oid = self.new_id()
+        order = {"id": oid, "type": kind, "lab_system": lab, "risk": risk, "clauses": clauses, "text": text,
+                 "until": until, "reason": reason, "state": "requested", "requested_by": signer,
+                 "requested_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "target": target}
+        self.st["orders"][oid] = order
+        meaning = MEANINGS[cmd].format(id=oid, target=target)
+        row = self.W(signer, "order requested" if cmd == "request" else "rescission requested", oid, "success",
+                     order_id=oid, order_type=kind, lab_system=lab, risk=risk, order_text=text, reason=reason,
+                     signer=signer, signer_name=full_name(signer), meaning=meaning,
+                     detail=f"clauses {json.dumps(clauses, sort_keys=True)}; until {until or 'rescinded'}; "
+                            f"waits for Quality{where}")
+        return {"result": "ok", "order_id": oid, "event_id": row["event_id"], "signed": self.manifest(row)}
+
+    def decide(self, cmd, signer, password, reason, oid, where):
+        o = self.st["orders"].get(oid)
+        if not reason:
+            return {"result": "error", "message": "A reason is required."}
+        if not o or o["state"] != "requested":
+            return {"result": "error", "message": f"{oid or 'That request'} is not waiting for a decision."}
+        why = self.role_problem(signer, "quality")
+        if not why and signer == o["requested_by"]:
+            why = "separation of duties: no one may decide on their own request"
+        if why:
+            return self.refuse(signer, cmd, oid, why, where, reason=reason, order_type=o["type"])
+        res, info = self.password_ok(signer, password, "signature", where)
+        if res != "ok":
+            return {"result": res, "left": info if res == "wrong" else 0}
+        now = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        o.update(decided_by=signer, decided_at=now, decision_reason=reason)
+        rescission = o["type"] == "Rescission"
+        if cmd == "reject":
+            o["state"], action, meaning = "rejected", "request rejected", MEANINGS["reject"].format(id=oid)
+            detail = "nothing changes"
+        elif rescission:
+            o["state"] = "approved"
+            t = self.st["orders"][o["target"]]
+            t.update(state="rescinded", ended_at=now, ended_by=oid)
+            action, meaning = "order rescinded", MEANINGS["approve_rescind"].format(target=o["target"])
+            detail = f"{o['target']} is no longer in force"
+        else:
+            o["state"], action, meaning = "approved", "order approved", MEANINGS["approve"].format(id=oid)
+            detail = "sent to the Starfleet Command panel; applies from the captain's acknowledgment"
+        row = self.W(signer, action, oid, "success", order_id=oid, order_type=o["type"], lab_system=o["lab_system"],
+                     risk=o["risk"], order_text=o["text"], reason=reason, signer=signer,
+                     signer_name=full_name(signer), meaning=meaning, detail=detail + "; signed as Quality" + where)
+        return {"result": "ok", "order_id": oid, "state": o["state"], "event_id": row["event_id"],
+                "signed": self.manifest(row)}
+
+    def acknowledge(self, signer, password, oid, where):
+        o = self.st["orders"].get(oid)
+        if not o or o["type"] == "Rescission" or o["state"] != "approved":
+            return {"result": "error", "message": f"{oid or 'That order'} is not an approved order waiting for acknowledgment."}
+        why = self.role_problem(signer, "captain")
+        if why:
+            return self.refuse(signer, "acknowledgment", oid, why, where)
+        res, info = self.password_ok(signer, password, "acknowledgment", where)
+        if res != "ok":
+            return {"result": res, "left": info if res == "wrong" else 0}
+        o.update(state="acknowledged", acknowledged_by=signer,
+                 acknowledged_at=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        row = self.W(signer, "order acknowledged", oid, "success", order_id=oid, order_type=o["type"],
+                     lab_system=o["lab_system"], risk=o["risk"], order_text=o["text"], signer=signer,
+                     signer_name=full_name(signer), meaning=MEANINGS["acknowledge"].format(id=oid),
+                     detail="the order applies from this moment; signed as captain" + where)
+        return {"result": "ok", "order_id": oid, "event_id": row["event_id"], "signed": self.manifest(row)}
+
+    def manifest(self, row):
+        """Part 11.50: printed name, date and time, and meaning, shown with the signed record."""
+        return f"{row['signer_name']} ({row['signer']}), {row['time_local']}: {row['meaning']} [{row['event_id']}]"
+
+    # -- housekeeping
+    def expire(self):
+        today = dt.date.today().isoformat()
+        for o in self.st["orders"].values():
+            if o.get("until") and o["state"] in ("approved", "acknowledged") and o["until"] < today:
+                o.update(state="ended", ended_at=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                self.W("system", "order ended", o["id"], "success", order_id=o["id"], order_type=o["type"],
+                       lab_system=o["lab_system"], order_text=o["text"], detail=f"end date {o['until']} passed")
+
+    def check_groups(self):
+        """Record role-group changes made outside the tool (e.g. by root with usermod)."""
+        with self.register.lock:
+            for key in ("OWNERS_GROUP", "QUALITY_GROUP", "CAPTAINS_GROUP", "ADMINS_GROUP"):
+                group = self.cfg[key]
+                now = sorted(members(group))
+                before = self.st["groups"].get(group)
+                if before is None:
+                    self.st["groups"][group] = now
+                    self.W("system", "role group noted", group, "success", detail=f"members: {', '.join(now) or 'none'}")
+                elif now != before:
+                    added, removed = sorted(set(now) - set(before)), sorted(set(before) - set(now))
+                    self.st["groups"][group] = now
+                    self.W("system", "role group changed outside the governance tool", group, "warning",
+                           detail=f"added: {', '.join(added) or 'none'}; removed: {', '.join(removed) or 'none'}")
+            self.register.save_state()
+
+    def watch(self):
+        while True:
+            time.sleep(60)
+            with self.register.lock:
+                self.check_groups()
+                self.expire()
+                self.register.save_state()
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        creds = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        _pid, uid, _gid = struct.unpack("3i", creds)
+        try:
+            req = json.loads(self.rfile.readline(1 << 20).decode())
+            with self.server.service.register.lock:
+                reply = self.server.service.handle(req, uid)
+                self.server.service.register.save_state()
+        except Exception as exc:
+            reply = {"result": "error", "message": f"service error: {exc}"}
+        self.wfile.write((json.dumps(reply) + "\n").encode())
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def main():
+    cfg = load_config(os.environ.get("GOV_CONF", CONF))
+    if "--verify" in sys.argv:
+        ok, findings, n = verify(cfg)
+        print(f"{n} events checked: " + ("chain, sequence and anchors intact" if ok else f"{len(findings)} finding(s)"))
+        for f in findings:
+            print("  " + f)
+        sys.exit(0 if ok else 1)
+    service = Service(cfg)
+    sock = cfg["SOCKET"]
+    os.makedirs(os.path.dirname(sock), exist_ok=True)
+    if os.path.exists(sock):
+        os.unlink(sock)
+    server = Server(sock, Handler)
+    server.service = service
+    os.chmod(sock, 0o666)                 # anyone may ask; every request is checked here
+    service.W("system", "service started", "governance service", "success",
+              detail=f"Governance core {VERSION}; module {cfg['MODULE_NAME']}; lab systems {cfg['LAB_SYSTEMS']}")
+    threading.Thread(target=service.watch, daemon=True).start()
+
+    def stop(*_):
+        service.W("system", "service stopped", "governance service", "success")
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

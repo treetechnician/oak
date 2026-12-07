@@ -1,6 +1,6 @@
 # Governance Console and Star Trek Command: design plan
 
-*Draft 3, tentatively approved 7 December 2026. Nothing is built yet; building starts with stage 1. Draft 3 runs the loop through the existing audit trail system: the AI Review Summarizer keeps the job it has today, and its output is what the reconciler checks against the captain's orders.*
+*Draft 3, tentatively approved 7 December 2026. Stage 1 complete 7 December 2026 (stage1/stage1-report.pdf); building starts with stage 2. Draft 3 runs the loop through the existing audit trail system: the AI Review Summarizer keeps the job it has today, and its output is what the reconciler checks against the captain's orders.*
 
 Real-time change control: an approved change reaches the lab system within seconds, and the operator acknowledges it. Game Input Trail records every decision, the existing AI Review Summarizer reviews the record as play goes on, and the reconciler compares that review with the active orders. Rules propose the severity, and a person confirms each finding.
 
@@ -51,7 +51,7 @@ Every order names something the game trail records. The console's order builder 
 Today the summarizer reads Audit Trail Viewer exports only, so its reviews don't yet include the captain's decisions. Its job doesn't change; it gains a second kind of input:
 
 - **Game Input Trail exports.** The script lists each decision as its own fact, with its event ID and details, marked [REVIEW], so the model has to cite every one. The existing check already fails a draft that leaves a [REVIEW] fact uncited.
-- **Short windows.** It reviews the decisions made since its last review. A cap splits a long window so each review stays within the summarizer's existing prompt limit (2,600 of the model's 4,096 tokens).
+- **Short windows, brief facts.** It reviews the decisions made since its last review, at most 4 per window. Each fact gives the event, the option chosen and the options offered, without the surrounding dialogue, and each statement is 12 words or fewer. Stage 1 showed this is both faster and more faithful.
 - **The same model, settings and checks.** qwen3.5:4b on 127.0.0.1, temperature 0, fixed seed, thinking off, a versioned prompt. Nothing new is asked of the model: it words facts the script computed and cites them.
 
 ## How the reconciler checks a review
@@ -81,7 +81,7 @@ The proposed solution:
 - **Review as decisions happen.** Each new decision starts a review of everything since the last one. If a review is still running, the next waits and takes everything that piled up, so the model is never more than one review behind and the backlog can't grow.
 - **Show the lag.** The panel shows the time the review has reached, so the captain and Quality always see how close to real time the loop is.
 - **Close every session.** When the game closes, any decision no window review covered is reviewed then, so every decision is covered before the findings go to Quality.
-- **Measure first.** Stage 1 times one window review on the graphics card with the game closed, with it running, and on the processor, and records the game's frame times and graphics memory. The numbers set the cadence.
+- **Measured in stage 1.** During play the graphics card has no room for the model, so reviews run on the processor: about 36 seconds for a window of 4 decisions with brief facts. With the game closed, the graphics card takes about 4 seconds. The game held its 30 fps cap, with occasional hitches the player judged acceptable.
 
 ### Options considered
 
@@ -131,7 +131,7 @@ Levels run Note, Minor, Major, Critical; nothing goes above Critical. Quality ca
 
 - **Orders register:** one append-only, hash-chained record on Linux beside the other trails, with daily anchors like the access trail. It uses the Event ID Standard under a new application code, GOV (source POPOS1-GOV-01).
 - **One record per step:** request, approval or rejection, transmission, acknowledgment, review used, reconciler verdict, finding, confirmation and rescission. Each record holds who (printed name), when, what and why, and each signature its meaning.
-- **Reviews kept:** every review the reconciler uses is kept with its export and fingerprint, so any verdict traces back to the review and to the record behind it.
+- **Reviews kept:** every review the reconciler uses is kept with its export, fingerprint and the device that ran the model (graphics card or processor), so any verdict traces back to the review and to the record behind it. Stage 1 found the same input gives identical drafts on one device but slightly different drafts across devices.
 - **The summarizer joins the compliance path:** changing its model, settings or prompt now takes two signatures and a rerun of its tests.
 - **One clock:** every time comes from the Linux clock, so the laptop's clock cannot shift when an order took effect.
 - **Citable game events:** Game Input Trail adopts the Event ID Standard (its code, GIT, is already registered), so reviews and verdicts cite the exact decision.
@@ -162,7 +162,7 @@ New test account: one Quality approver, added to the quality group. No passwords
 
 Each stage ends with its challenge tests recorded in the decision log.
 
-1. **Measure the budget.** Before building, measure graphics memory and frame times with the game alone, the model alone and both together, and the time for one window review on the graphics card with the game closed, with it running, and on the processor. The numbers set the cadence and confirm the targets.
+1. **Measure the budget (done 7 December 2026).** Before building, measure graphics memory and frame times with the game alone, the model alone and both together, and the time for one window review on the graphics card with the game closed, with it running, and on the processor. The numbers set the cadence and confirm the targets.
 2. **Linux core.** Orders register, groups, signatures and the command-line tool. Tests: self-approval refused, the wrong group refused, a wrong password counted, a tampered register detected.
 3. **Windows console.** The console over SSH with the one-command key. Tests: every step marked remote with its address; a second command through the key refused.
 4. **Starfleet Command panel.** Shows active orders, verdicts and the review's lag, and records acknowledgments; Game Access Control holds the launch until new orders are acknowledged. First check: whether the COSMIC desktop lets the panel stay on top of the game. If not, the panel docks beside a windowed game and new orders also arrive as notifications.

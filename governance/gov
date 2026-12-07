@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""gov - command-line tool for the Governance core G0.1.0 (Star Trek Command module).
+
+Every signature asks for the signer's account name and password; the governance service checks both, and the
+signer's role, before anything is recorded.
+
+  gov orders                    list captain's orders and their state
+  gov request                   Data Owner: request a new order (asks each detail in turn)
+  gov rescind CC-2026-001       Data Owner: request that an order in force be rescinded
+  gov approve CC-2026-001       Quality: approve a request
+  gov reject CC-2026-001        Quality: reject a request
+  gov ack CC-2026-001           Captain: acknowledge an approved order (it applies from then)
+  gov register [N]              Data Owner, Quality or administrator: the last N register records (default 20)
+  gov verify                    check the register's hash chain, sequence and anchors
+"""
+
+import getpass
+import json
+import os
+import socket
+import sys
+
+SOCKET = os.environ.get("GOV_SOCKET", "/run/governance/gov.sock")
+TYPES = ("Priority", "Limit", "Prohibition", "Required choice")
+
+
+def ask(request, path=SOCKET, timeout=30):
+    """Send one request to the governance service and return its answer (a dict)."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(path)
+        s.sendall((json.dumps(request) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    return json.loads(data.decode())
+
+
+def prompt(label, choices=None, required=True):
+    while True:
+        if choices:
+            for i, c in enumerate(choices, 1):
+                print(f"  {i}. {c}")
+            raw = input(f"{label} (number): ").strip()
+            if raw.isdigit() and 1 <= int(raw) <= len(choices):
+                return choices[int(raw) - 1]
+            print("  Type one of the numbers shown.")
+            continue
+        raw = input(f"{label}: ").strip()
+        if raw or not required:
+            return raw
+        print("  This can't be left empty.")
+
+
+def sign(role):
+    print(f"\nElectronic signature ({role}): your account name and password.")
+    signer = prompt("Account name")
+    password = getpass.getpass("Password (not shown): ")
+    return signer, password
+
+
+def report(r):
+    res = r.get("result")
+    if res == "ok":
+        print("\nRecorded." + (f"\n  Signed: {r['signed']}" if r.get("signed") else ""))
+        return 0
+    if res == "wrong":
+        print(f"\nWrong password. Attempts left before lockout: {r.get('left')}. The attempt is recorded.")
+    elif res == "locked":
+        print("\nThat signer is locked out for now (too many wrong passwords). The attempt is recorded.")
+    else:
+        print(f"\nRefused: {r.get('message', res)}")
+    return 1
+
+
+def show_orders(r):
+    print(f"{r.get('module', 'Star Trek Command')} - captain's orders")
+    orders = r.get("orders", [])
+    if not orders:
+        print("  (none yet)")
+    for o in orders:
+        print(f"\n  {o['id']}  [{o['state']}]  {o['type']}, risk {o['risk']}")
+        print(f"    {o['text']}")
+        extra = [f"requested by {o['requested_by']}"]
+        if o.get("decided_by"):
+            extra.append(f"decided by {o['decided_by']}")
+        if o.get("acknowledged_by"):
+            extra.append(f"acknowledged by {o['acknowledged_by']} at {o['acknowledged_at']}")
+        extra.append(f"until {o['until'] or 'rescinded'}")
+        print("    " + "; ".join(extra))
+
+
+def build_request(labs):
+    print("Star Trek Command - request a captain's order (Data Owner)\n")
+    lab = labs[0] if len(labs) == 1 else prompt("Lab system", labs)
+    print(f"Lab system: {lab}\n\nOrder type:")
+    kind = prompt("Type", list(TYPES))
+    c = {}
+    if kind == "Priority":
+        c["kind"] = prompt("Priority between", ["research", "building"])
+        c["first"] = prompt(f"First {'research project' if c['kind'] == 'research' else 'room'}")
+        c["then"] = prompt(f"Then {'research project' if c['kind'] == 'research' else 'room'}")
+    elif kind == "Limit":
+        c["min_success_pct"] = prompt("Lowest allowed away-mission success chance, 1 to 100")
+    elif kind == "Prohibition":
+        form = prompt("Prohibition", ["No combat unless ambushed", "Never choose an option at an event"])
+        if form.startswith("No combat"):
+            c["rule"] = "no combat unless ambushed"
+        else:
+            c["event"] = prompt("Event (as the game trail names it)")
+            c["option"] = prompt("Option never to choose")
+    else:
+        c["event"] = prompt("Event (as the game trail names it)")
+        c["option"] = prompt("Option to choose")
+    print("\nRisk class (sets the starting severity of a break):")
+    risk = prompt("Risk", ["High", "Medium", "Low"])
+    until = prompt("End date YYYY-MM-DD (leave empty: until rescinded)", required=False)
+    reason = prompt("Reason for the order")
+    return {"cmd": "request", "lab_system": lab, "type": kind, "clauses": c, "risk": risk, "until": until,
+            "reason": reason}
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd = argv[1]
+    try:
+        if cmd == "orders":
+            r = ask({"cmd": "orders"})
+            show_orders(r)
+            return 0
+        if cmd == "verify":
+            r = ask({"cmd": "verify"})
+            print(f"{r['count']} records checked: " + ("chain, sequence and anchors intact" if r["intact"]
+                                                       else f"{len(r['findings'])} finding(s)"))
+            for f in r.get("findings", []):
+                print("  " + f)
+            return 0 if r["intact"] else 1
+        if cmd == "register":
+            r = ask({"cmd": "trail", "last": int(argv[2]) if len(argv) > 2 else 20})
+            if r.get("result") != "ok":
+                return report(r)
+            for row in r["rows"]:
+                line = f"{row['event_id']}  {row['time_local']}  {row['person']}: {row['action']} {row['object']} ({row['result']})"
+                print(line)
+                for k in ("order_text", "reason", "meaning", "detail"):
+                    if row.get(k):
+                        print(f"    {k.replace('_', ' ')}: {row[k]}")
+            return 0
+        if cmd == "request":
+            req = build_request(ask({"cmd": "orders"}).get("labs", []))
+            req["signer"], req["password"] = sign("Data Owner")
+            return report(ask(req))
+        if cmd in ("rescind", "approve", "reject", "ack") and len(argv) > 2:
+            oid = argv[2].upper()
+            role = {"rescind": "Data Owner", "approve": "Quality", "reject": "Quality", "ack": "Captain"}[cmd]
+            req = {"cmd": "acknowledge" if cmd == "ack" else cmd, "order_id": oid}
+            if cmd != "ack":
+                req["reason"] = prompt("Reason")
+            req["signer"], req["password"] = sign(role)
+            return report(ask(req))
+    except (FileNotFoundError, ConnectionRefusedError):
+        print("The governance service isn't running. Check: systemctl status governance")
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nCancelled. Nothing was recorded.")
+        return 1
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

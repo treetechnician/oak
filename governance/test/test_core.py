@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Stage 2 challenge tests for the Governance core. Needs no root and changes no accounts: it runs the real service
+logic and register in a temporary folder, with stand-in role groups and a stand-in password check.
+Run:  python3 test/test_core.py
+"""
+import csv, importlib.machinery, importlib.util, os, shutil, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+l = importlib.machinery.SourceFileLoader("gov_daemon", os.path.join(HERE, "..", "gov-daemon"))
+spec = importlib.util.spec_from_loader(l.name, l); d = importlib.util.module_from_spec(spec); l.exec_module(d)
+
+GROUPS = {"data-owners": {"towner", "both"}, "quality": {"tquality", "both", "tquality2"},
+          "stv-players": {"vacation"}, "trail-admins": {"trailadmin", "tquality2"}}
+PASSWORDS = {"towner": "owner-pw", "tquality": "quality-pw", "both": "both-pw", "vacation": "player-pw",
+             "trailadmin": "admin-pw", "tquality2": "q2-pw"}
+d.members = lambda g: set(GROUPS.get(g, set()))
+d.full_name = lambda u: {"towner": "Test Owner", "tquality": "Test Quality", "vacation": "Captain"}.get(u, u)
+d.pam_check = lambda user, pw, service: PASSWORDS.get(user) == pw
+d.pwd.getpwuid = lambda uid: type("P", (), {"pw_name": "vacation"})
+
+tmp = tempfile.mkdtemp(prefix="gov-test-")
+cfg = d.load_config("/nonexistent")
+cfg.update(REGISTER_DIR=f"{tmp}/log", STATE_DIR=f"{tmp}/state", ANCHOR_DIR=f"{tmp}/anchors", MAX_FAILURES="3")
+svc = d.Service(cfg)
+fails = 0
+def check(name, ok, info=""):
+    global fails
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else f"   {info}")); fails += 0 if ok else 1
+def call(**req):
+    return svc.handle(req, 1000)
+
+GOOD = dict(cmd="request", lab_system="Star Trek: Voyager - Across the Unknown", type="Limit",
+            clauses={"min_success_pct": 60}, risk="High", until="", reason="Protect the senior staff",
+            signer="towner", password="owner-pw")
+
+# --- requests
+r = call(**GOOD); oid = r.get("order_id", "")
+check("Data Owner requests an order; ID issued, signature shown", r.get("result") == "ok" and oid.startswith("CC-") and "Requested" in r.get("signed", ""), r)
+r = call(**dict(GOOD, signer="tquality", password="quality-pw"))
+check("wrong group: Quality may not request", r.get("result") == "denied", r)
+r = call(**dict(GOOD, signer="trailadmin", password="admin-pw"))
+check("wrong group: a System Administrator may not request", r.get("result") == "denied", r)
+r = call(**dict(GOOD, signer="both", password="both-pw"))
+check("someone in both Data Owner and Quality may not request", r.get("result") == "denied" and "both" in r.get("message", ""), r)
+r = call(**dict(GOOD, reason=""))
+check("a request needs a reason", r.get("result") == "error", r)
+r = call(**dict(GOOD, type="Limit", clauses={"min_success_pct": 150}))
+check("bad parameters refused (success chance 150%)", r.get("result") == "error", r)
+r = call(**dict(GOOD, type="Priority", clauses={"kind": "research", "first": "A", "then": "A"}))
+check("bad parameters refused (priority of a thing over itself)", r.get("result") == "error", r)
+r = call(**dict(GOOD, until="2000-01-01"))
+check("an end date in the past is refused", r.get("result") == "error", r)
+r = call(**dict(GOOD, lab_system="Some other game"))
+check("an unknown lab system is refused", r.get("result") == "error", r)
+
+# --- approval
+r = call(cmd="approve", order_id=oid, reason="ok", signer="towner", password="owner-pw")
+check("self-approval refused (the requester is not Quality)", r.get("result") == "denied", r)
+GROUPS["data-owners"].discard("towner"); GROUPS["quality"].add("towner")       # the requester later moves to Quality
+r = call(cmd="approve", order_id=oid, reason="ok", signer="towner", password="owner-pw")
+GROUPS["quality"].discard("towner"); GROUPS["data-owners"].add("towner")
+check("self-approval refused even after the requester moves to Quality", r.get("result") == "denied" and "own request" in r.get("message", ""), r)
+r = call(cmd="approve", order_id=oid, reason="ok", signer="tquality2", password="q2-pw")
+check("an administrator in the Quality group may not approve", r.get("result") == "denied", r)
+r = call(cmd="approve", order_id=oid, reason="", signer="tquality", password="quality-pw")
+check("an approval needs a reason", r.get("result") == "error", r)
+r = call(cmd="approve", order_id=oid, reason="ok", signer="tquality", password="nope")
+check("wrong password counted (2 attempts left)", r.get("result") == "wrong" and r.get("left") == 2, r)
+r = call(cmd="approve", order_id=oid, reason="Clear, checkable limit", signer="tquality", password="quality-pw")
+check("Quality approves with the right password", r.get("result") == "ok" and r.get("state") == "approved", r)
+r = call(cmd="approve", order_id=oid, reason="again", signer="tquality", password="quality-pw")
+check("an order can't be approved twice", r.get("result") == "error", r)
+
+# --- acknowledgment
+r = call(cmd="acknowledge", order_id=oid, signer="towner", password="owner-pw")
+check("only the captain may acknowledge", r.get("result") == "denied", r)
+r = call(cmd="acknowledge", order_id=oid, signer="vacation", password="player-pw")
+check("the captain acknowledges; the order applies", r.get("result") == "ok" and svc.st["orders"][oid]["state"] == "acknowledged", r)
+
+# --- lockout
+for _ in range(3):
+    r = call(cmd="acknowledge", order_id=oid, signer="tquality", password="bad")
+r = call(**dict(GOOD, signer="towner", password="bad")); r = call(**dict(GOOD, signer="towner", password="bad"))
+r = call(**dict(GOOD, signer="towner", password="bad"))
+check("three wrong passwords lock the signer out", r.get("result") == "locked", r)
+r = call(**GOOD)
+check("while locked out, even the right password is refused", r.get("result") == "locked", r)
+svc.st["locked_until"].pop("towner", None)
+
+# --- rescission takes both signatures
+r = call(cmd="rescind", order_id=oid, reason="Mission complete", signer="towner", password="owner-pw"); rid = r.get("order_id", "")
+check("Data Owner requests a rescission", r.get("result") == "ok", r)
+check("the order stays in force until Quality approves the rescission", svc.st["orders"][oid]["state"] == "acknowledged")
+r = call(cmd="approve", order_id=rid, reason="Agreed", signer="tquality", password="quality-pw")
+check("Quality approves; the order is rescinded", r.get("result") == "ok" and svc.st["orders"][oid]["state"] == "rescinded", r)
+r = call(cmd="acknowledge", order_id=oid, signer="vacation", password="player-pw")
+check("a rescinded order can't be acknowledged", r.get("result") == "error", r)
+
+# --- every refusal and signature is on the record
+rows = svc.register.rows()
+acts = [x["action"] for x in rows]
+check("refusals are recorded", sum(a.endswith("refused") for a in acts) >= 8, acts)
+signed = [x for x in rows if x["signer"]]
+check("each signed record carries printed name, time and meaning",
+      all(x["signer_name"] and x["time_local"] and x["meaning"] for x in signed) and len(signed) >= 5)
+check("no password appears in the register", not any(p in open(svc.register.path).read() for p in PASSWORDS.values()))
+
+# --- integrity
+ok, findings, n = d.verify(cfg)
+check(f"register verifies intact ({n} records)", ok, findings)
+path = svc.register.path
+original = open(path).read()
+with open(path) as fh:
+    data = list(csv.reader(fh))
+i = next(k for k, row in enumerate(data) if "order approved" in row)
+data[i][data[0].index("reason")] = "Approved without review"         # an edit after the fact
+with open(path, "w", newline="") as fh:
+    csv.writer(fh).writerows(data)
+ok, findings, _ = d.verify(cfg)
+check("tampering detected: an edited record no longer matches its fingerprint", not ok and any("fingerprint" in f for f in findings), findings)
+open(path, "w").write(original)
+lines = original.splitlines(keepends=True)
+open(path, "w").write("".join(lines[:4] + lines[5:]))                 # a record deleted
+ok, findings, _ = d.verify(cfg)
+check("tampering detected: a deleted record breaks the sequence and chain", not ok and any("sequence" in f for f in findings), findings)
+open(path, "w").write(original)
+ok, _, _ = d.verify(cfg)
+check("restored register verifies again", ok)
+
+shutil.rmtree(tmp)
+print(f"\n{'ALL PASSED' if not fails else f'{fails} FAILED'}")
+sys.exit(1 if fails else 0)
