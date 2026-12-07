@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>In-House System-Customized AI Audit Trail with Data Owner User Group · Philip Thompson</title>
-<meta name="description" content="FDA 21 CFR Part 11 audit trails, built in-house where the vendor provided none, and verified by challenge testing.">
+<meta name="description" content="Part 11-style audit trails, designed in-house where the vendor provided none, built at home and verified by challenge testing.">
 <style>
   :root { --ink:#111; --paper:#fff; --tile:#f3f3f1; --line:#d6d6d2; --muted:#4a4a4a; }
   * { box-sizing: border-box; }
@@ -147,6 +147,11 @@
   .foundation .fd-l { display:flex; flex-direction:column; gap:10px; }
   .foundation .fd-r img { width:100%; border-radius:10px; border:1px solid var(--line); display:block; }
   @media (max-width: 900px) { .foundation { grid-template-columns:1fr; } }
+  .plain ul { columns:2; column-gap:32px; margin:6px 0 0; padding-left:18px; }
+  .plain li { break-inside:avoid; font-size:14.5px; margin:0 0 8px; }
+  .links ul { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:6px 26px; }
+  .links li { font-size:15px; margin:0; }
+  @media (max-width: 900px) { .plain ul { columns:1; } }
   footer { max-width:1200px; margin:0 auto; padding:0 20px 30px; font-size:13px; color:var(--muted); }
   @media (max-width: 900px) { .grid { grid-template-columns:repeat(2, 1fr); } .w4 { grid-column:span 2; } h1 { font-size:34px; } }
   @media (max-width: 560px) { .grid { grid-template-columns:1fr; } .w2, .w4 { grid-column:span 1; } .h2 { grid-row:auto; } }
@@ -161,8 +166,8 @@
       <p class="eyebrow">21 CFR Part 11 · December 2026</p>
       <h1 style="font-size:40px">In-House System-Customized AI Audit Trail <span style="display:block;color:#bdbdbd">with Data Owner User Group</span></h1>
       <p class="by">Philip Thompson</p>
-      <p class="problem">The FDA requires a secure, time-stamped audit trail for regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
-      <p class="answer">I built one in-house, challenge-tested it, then prototyped what comes next.</p>
+      <p class="problem">The FDA's Part 11 calls for a secure, time-stamped audit trail on regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
+      <p class="answer">I designed one in-house, built and tested it at home, then prototyped what comes next.</p>
     </div>
     <div class="op-r">
       <p class="eyebrow">What comes next</p>
@@ -183,7 +188,7 @@
 
   <section class="tile w4 stage">
     <p class="eyebrow">What it is</p>
-    <h2 class="lead">Every action becomes a record: who, what, when, why, and who signed. Kept, chained, and checkable by the data owner.</h2>
+    <h2 class="lead">Every access decision becomes a record: who, what, when, why, and who signed. Kept, chained, and checkable by the data owner.</h2>
     <div class="record" aria-label="A real record from the access trail">
       <div class="f id"><div class="k">Event ID</div><div class="v">POPOS1-GAC-01-000000000008</div></div>
       <div class="f wide"><div class="k">When</div><div class="v">6 Dec 2026, 10:28:47 EST</div></div>
@@ -205,7 +210,7 @@
         <div class="dash">-</div>
         <div class="seg"><code>000000000008</code><b>Sequence</b><span>The 8th event from this source, numbered without gaps</span></div>
       </div>
-      <p class="muted" style="font-size:13px;margin:0">The first three parts name the source: one sequence and one fingerprint chain each. Every code is registered and never reused, so trails from many systems can be merged and each event still traced to exactly one source. <a href="https://github.com/treetechnician/oak/blob/main/standards/EVENT-ID-STANDARD.md">Event ID Standard</a>.</p>
+      <p class="muted" style="font-size:13px;margin:0">The first three parts name the source: one sequence and one fingerprint chain each. Every code is registered and never reused, so trails from many systems can be merged and each event still traced to exactly one source. <a href="https://github.com/treetechnician/oak/blob/main/standards/EVENT-ID-STANDARD.md">Event ID Standard</a> (draft 1.0).</p>
     </div>
     <div class="flow">
       <div><b>Captured</b><span class="muted">as it happens, by the system</span></div>
@@ -217,7 +222,7 @@
   <section class="tile w4 proofstrip">
     <p class="eyebrow">Verified by challenge testing</p>
     <div class="figs">
-      <div><span class="big">58/58</span><p class="muted">checks passed, including tampering and erasure attempts</p></div>
+      <div><span class="big">58/58</span><p class="muted">development checks passed at 0.2.1, including tampering and erasure attempts</p></div>
       <div><span class="big">5×</span><p class="muted">wrong passwords: locked out, seen by two separate trails</p></div>
       <div><span class="big">10:30:34</span><p class="muted">an erasure, found to the second; every version kept</p></div>
       <a href="#ai-reviewer"><span class="big">177,317</span><p class="muted">the AI's count. True: 177,316. Code caught it. <b>See how →</b></p></a>
@@ -226,19 +231,19 @@
 
   <section class="tile w4 chapter" id="part-1">
     <p class="chapnum">1</p>
-    <div><h2>The foundation, for the work instrument</h2><p class="muted">The answer to the problem: an audit trail built into the instrument itself, with nothing changed in the vendor software.</p></div>
+    <div><h2>The foundation, designed for the work instrument</h2><p class="muted">The answer to the problem: an audit trail from the operating system itself, with nothing changed in the vendor software. Designed for the instrument, built and tested at home; not yet installed there.</p></div>
   </section>
 
   <a class="tile shot w4" href="design-plan/architecture.png" id="foundation-architecture">
     <img src="design-plan/architecture.png" alt="The foundation's architecture: on the lab system, audit rules feed auditd, which writes to the audit log archive; one daily job archives each closed log, adds a manifest line and writes a dated anchor to a network share; a read-only viewer shows records to order, and its exports are labelled non-GMP; the reviewer writes the GMP Audit Trail Report in the central qualified system.">
-    <p class="cap"><b>The foundation's architecture, for the work instrument.</b> Everything that records or keeps the audit trail lives on the lab system and is qualified there. Open full size.</p>
+    <p class="cap"><b>The foundation's architecture, as designed for the work instrument.</b> Everything that records or keeps the audit trail would live on the lab system and be qualified there; only the anchors leave it. At home, a local folder stands in for the network share. Open full size.</p>
   </a>
 
   <section class="tile w4 foundation">
     <div class="fd-l">
     <p class="eyebrow">Audit Trail 0.9.2 · Linux, with a Windows edition</p>
     <h2>A lab instrument kept no audit trail. Now it can.</h2>
-    <p class="muted">Linux's own audit records, a daily archive never deleted, a read-only viewer: the data owner can see everyone who touched the instrument's data. No vendor software changed. 87 + 19 QC checks; Windows edition in a day.</p>
+    <p class="muted">Linux's own audit records, a daily archive never deleted, and a read-only viewer: a reviewer, with an administrator's password, sees who signed in, what they ran, and who changed, deleted or exported data files, and when. No vendor software changed. Automated checks: 89 of 89 passed on 0.9.2; 19 manual tests carried out on paper. Windows edition in a day.</p>
     
   </div>
     <div class="fd-r"><img src="screenshots/4%20Custom%20date%20range%20%28cropped%29.png" alt="The audit trail viewer"></div>
@@ -252,7 +257,7 @@
     <span class="feat">FEATURED · AI · A0.2.2</span>
     <p class="eyebrow">The AI</p>
     <h2 class="lead" style="font-size:38px;margin-top:-6px">Meet the AI audit trail reviewer</h2>
-    <p style="font-size:18px;max-width:960px">The AI is the whole pipeline: code prepares the day's facts from the audit trail and checks the work, and a language model, <b>qwen3.5:4b</b>, running locally, writes the review in plain English, citing the events behind every statement. The model is its face. The reviewer signs off.</p>
+    <p style="font-size:18px;max-width:960px">The AI is the whole pipeline: code prepares the day's facts from the audit trail and checks the work, and a language model, <b>qwen3.5:4b</b>, running locally, writes the review in plain English, citing the events behind every statement. The model is its face. Every review is labelled an AI-generated draft, not a GMP record: the reviewer checks it and signs off.</p>
     <a href="overview/ai-reviewer.png"><img src="overview/ai-reviewer.png" alt="Meet the AI: qwen3.5:4b, running locally, reads the day's facts and writes the cited daily review; citations are checked and the reviewer signs off. Real run: it wrote 177,317, the facts said 177,316, and the check flagged it." style="width:100%;border-radius:10px;border:1px solid var(--line);background:#fff;display:block"></a>
     <p style="font-size:16px;margin:0"><b>The AI never</b> sees raw log rows, leaves this computer, edits the audit trail, or approves, signs or decides.</p>
     <div class="aishots">
@@ -262,7 +267,7 @@
     <div class="hw">
       <p class="k">What it runs on · one local computer, no cloud</p>
       <div class="hw-row">
-        <div><b>GPU</b><span>NVIDIA GeForce RTX 2060 · 6 GB VRAM</span><em>Holds the model; the 6 GB is why the context is 4,096 tokens</em></div>
+        <div><b>GPU</b><span>NVIDIA GeForce RTX 2060 · 6 GB VRAM</span><em>Holds the model and its 4,096-token context</em></div>
         <div><b>CPU</b><span>Intel Core i5-4670K · 4 cores</span><em>From 2013</em></div>
         <div><b>Memory</b><span>32 GB DDR3</span></div>
         <div><b>System</b><span>Linux · Pop!_OS 24.04</span></div>
@@ -309,7 +314,7 @@
 
   <a class="tile shot w2" href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md">
     <img src="screenshots/next-generation/05-electronic-signature.png" alt="Electronic signature dialog">
-    <p class="cap"><b>Every change is signed:</b> signer, time, meaning, reason, password. The data owner sees exactly who approved what, and why.</p>
+    <p class="cap"><b>Every change is signed:</b> the signer re-enters their password; the record keeps their name, the time, the meaning and the reason. The data owner sees exactly who approved what, and why.</p>
   </a>
   <a class="tile shot w2" href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md">
     <img src="screenshots/next-generation/11-data-trail-erasure-found.png" alt="Data trail viewer showing seven save files deleted at 10:30">
@@ -318,7 +323,7 @@
 
   <section class="tile dark w4 stage" id="conclusion">
     <p class="eyebrow">The conclusion</p>
-    <h2 class="lead" style="color:#fff">The data owner, on Windows, can unlock a protected data file on Linux, in real time, for the user who asked, and every step is signed and on the record.</h2>
+    <h2 class="lead" style="color:#fff">The data owner can unlock a protected data file in real time, on Linux or from Windows, for the user who asked, and every step is signed and on the record.</h2>
     <div class="steps">
       <div><b>The user asks</b><span>on Linux, with a reason. The data file stays locked.</span></div>
       <div><b>The data owner decides</b><span>on Linux, or from Windows over SSH: approve or reject, signed with reason and meaning.</span></div>
@@ -340,9 +345,9 @@
       <tr style="border-top:1px solid #444"><td style="padding:8px;font-family:ui-monospace,Menlo,Consolas,monospace">…0095</td><td style="padding:8px">15:39:35</td><td style="padding:8px">towner</td><td style="padding:8px"><b>slot 02 released</b>, signed by towner · "unlocked until the game next closes; signed as data owner"</td></tr>
       <tr style="border-top:1px solid #444"><td style="padding:8px;font-family:ui-monospace,Menlo,Consolas,monospace">…0096</td><td style="padding:8px">15:40:06</td><td style="padding:8px">towner</td><td style="padding:8px">trail verified · 95 events, chain, sequence and anchors intact</td></tr>
     </table></div>
-    <p class="muted" style="color:#cfcfcf;font-size:13px">Event IDs POPOS1-GAC-01-0000000000xx, copied from the access trail. <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md" style="color:#fff">See the screenshots</a>. This release was signed on Linux; the same signed sign-in from Windows was proven at 14:20 (…0069, …0070), and the data owner route over SSH passes the development tests.</p>
+    <p class="muted" style="color:#cfcfcf;font-size:13px">Event IDs POPOS1-GAC-01-0000000000xx, copied from the access trail. <a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md" style="color:#fff">See the screenshots</a>. This release was signed on Linux; the same signed sign-in from Windows was proven at 14:20 (…0069, …0070), and the data owner route over SSH passes the development tests. One person held every account, so the separation shown is between accounts.</p>
 
-    <p class="muted" style="color:#cfcfcf">Shown here on a home prototype, with game saves standing in for regulated data files. The same pattern fits a lab: data stays locked on the instrument, and access is granted, remotely and on the record, only when its data owner signs for it.</p>
+    <p class="muted" style="color:#cfcfcf">Shown here on a home prototype, with game saves standing in for regulated data files. The same pattern fits a lab: data stays locked on the instrument, access is granted, remotely and on the record, only when its data owner signs for it, and every version is kept.</p>
   </section>
 
   <section class="tile w4 chapter" id="part-3">
@@ -372,14 +377,14 @@
         <li><div class="an"><span class="num" aria-label="program 3">3</span><a href="https://github.com/treetechnician/oak/blob/main/game-access/README.md">Game Access Control</a><span class="ver">0.4.0</span></div><div class="ad">Access service, launch gate, administrator and data owner tool, and remote relay.</div><div class="lab">In a lab: <b>Lab Application Access Control</b></div><div class="ao"><span class="os">Linux</span></div></li>
         <li><div class="an"><span class="num" aria-label="program 4">4</span><a href="https://github.com/treetechnician/oak/blob/main/game-access/README.md">Game Access Control, remote app</a><span class="ver">0.4.0</span></div><div class="ad">The windowed administrator and data owner app, over SSH.</div><div class="lab">In a lab: <b>Remote Administration App</b></div><div class="ao"><span class="os">Windows</span></div></li>
         <li><div class="an"><span class="num" aria-label="program 5">5</span><a href="https://github.com/treetechnician/oak/blob/main/game-trail/README.md">Game Input Trail</a><span class="ver">0.2.2</span></div><div class="ad">A recorder service and an in-game listen-only logger: decisions in the app's own words, every save version kept.</div><div class="lab">In a lab: <b>Lab Application Data Trail</b></div><div class="ao"><span class="os">Linux</span></div></li>
-        <li><div class="an"><span class="num" aria-label="program 6">6</span><a href="https://github.com/treetechnician/oak/blob/main/ai-review-summarizer/README.md">AI Review Summarizer</a><span class="ver">A0.2.2</span></div><div class="ad">The AI audit trail reviewer: counts the facts, has the model write the review, checks every citation.</div><div class="lab">In a lab: <b>AI Audit Trail Reviewer</b></div><div class="ao"><span class="os">Linux</span></div></li>
-        <li><div class="an"><a href="https://github.com/treetechnician/oak/blob/main/standards/EVENT-ID-STANDARD.md">Event ID Standard</a><span class="ver">1.0</span></div><div class="ad">Not a program: the shared ID, numbering and fingerprint chain every program follows, with its registry.</div><div class="ao"><span class="os">Linux</span><span class="os">Windows</span></div></li>
+        <li><div class="an"><span class="num" aria-label="program 6">6</span><a href="https://github.com/treetechnician/oak/blob/main/ai-review-summarizer/README.md">AI Review Summarizer</a><span class="ver">A0.2.2</span></div><div class="ad">The AI audit trail reviewer: counts the facts, has the model write the review, checks every citation. Its reviews are drafts for a person to sign off.</div><div class="lab">In a lab: <b>AI Audit Trail Reviewer</b></div><div class="ao"><span class="os">Linux</span></div></li>
+        <li><div class="an"><a href="https://github.com/treetechnician/oak/blob/main/standards/EVENT-ID-STANDARD.md">Event ID Standard</a><span class="ver">1.0 draft</span></div><div class="ad">Not a program: the shared ID, numbering and fingerprint chain, written for every program; Game Access Control uses it first. With its registry.</div><div class="ao"><span class="os">Linux</span><span class="os">Windows</span></div></li>
         </ul>
       </div>
       <div class="grp">
         <p class="k">The application under control</p>
         <ul>
-        <li><div class="an">Star Trek: Voyager – Across the Unknown</div><div class="ad">A video game standing in for a lab application: its users, decisions and save files play the part of operators, results and data files. The game's own code is unchanged; it's launched through Steam.</div><div class="ao"><span class="os">Linux</span></div></li>
+        <li><div class="an">Star Trek: Voyager – Across the Unknown</div><div class="ad">A video game standing in for a lab application: its users, decisions and save files play the part of operators, results and data files. The game's own files are unchanged; the logger runs inside it as a listen-only mod. Launched through Steam.</div><div class="ao"><span class="os">Linux</span></div></li>
         </ul>
         <p class="k" style="margin-top:18px">Third-party parts it relies on</p>
         <ul class="tp">
@@ -413,25 +418,39 @@
 
   <section class="tile w4 chapter" id="built">
     <p class="chapnum">4</p>
-    <div><h2>How it was built</h2><p class="muted">One week, recorded as it happened.</p></div>
+    <div><h2>How it was built</h2><p class="muted">One week, drawn from the change history and decision logs.</p></div>
   </section>
 
   <a class="tile shot w4" href="overview/timeline.png">
     <img src="overview/timeline.png" alt="Timeline from 30 November to 6 December 2026">
-    <p class="cap"><b>One week, recorded as it happened.</b></p>
+    <p class="cap"><b>One week, drawn from the change history and decision logs.</b> Times before 17:55 on 1 December were written up that evening.</p>
   </a>
 
-  <section class="tile w2">
+  <section class="tile w4 plain" id="stated-plainly">
+    <p class="eyebrow">Stated plainly</p>
+    <p class="muted">A home prototype, built to show what could be. A video game stands in for a lab application. Nothing reaches the work instrument without change control and validation.</p>
+    <ul>
+      <li><b>Not yet on the instrument.</b> The foundation was designed for it, then built and tested at home.</li>
+      <li><b>A supporting record.</b> The operating system's records show who, what and when, but not a changed file's old contents or the reason. At work they would support the GMP audit trail review, not replace it.</li>
+      <li><b>Anchors at home stay on the same computer,</b> so someone with root rights could rewrite a trail and its anchors together. In a lab they go to a share the system's own administrators can't change.</li>
+      <li><b>Reviewer rights.</b> Reading the foundation's records needs an administrator's password today.</li>
+      <li><b>One person, several accounts.</b> Separation of duties was shown between accounts held by one person. Test accounts have no full names, so signatures show account names.</li>
+      <li><b>Evidence levels.</b> The data owner's remote release passes development tests; on the real machine the data owner signed on Linux. The 58 checks date from 0.2.1; the save test, updated for data owners, is due a re-run. The 19 manual tests were done on paper, not yet scanned.</li>
+      <li><b>Records.</b> The foundation's first versions were written up afterwards, and say so. Late entries dated 6 December correct the change history.</li>
+      <li><b>Found in review.</b> The home 3D-printer setting names this computer's own address, so some of its own connections show as "3d-printer". To be fixed in the next version.</li>
+    </ul>
+  </section>
+  <section class="tile w4 links">
     <p class="eyebrow">Look closer</p>
     <ul>
       <li><a href="https://github.com/treetechnician/oak/blob/main/screenshots/next-generation/README.md">23 screenshots, in order</a></li>
       <li><a href="screenshots/next-generation/review-report-2026-12-06.pdf">Printable review report</a></li>
-      <li><a href="https://github.com/treetechnician/oak/blob/main/game-access/DECISIONS.md">Decision logs</a> · <a href="change-history/change-history.pdf">change history</a> · <a href="source-listing/source-listing-0.9.2.pdf">source listing</a></li>
+      <li><a href="https://github.com/treetechnician/oak/blob/main/game-access/DECISIONS.md">Decision logs</a></li>
+      <li><a href="change-history/change-history.pdf">Change history</a></li>
+      <li><a href="change-history/qc-results-2026-12-01.txt">Automated check results, 0.9.2</a></li>
+      <li><a href="source-listing/source-listing-0.9.2.pdf">Source listing</a></li>
+      <li><a href="https://github.com/treetechnician/oak/blob/main/README.md#stated-plainly">Every known limitation</a></li>
     </ul>
-  </section>
-  <section class="tile w2">
-    <p class="eyebrow">Stated plainly</p>
-    <p class="muted">A home prototype, built to show what could be. A video game stands in for a lab application. The data owner role is new (0.4.0): tested in development, then on the real machine on 6 December 2026. Nothing reaches the work instrument without change control and validation.</p>
   </section>
 
 </div>

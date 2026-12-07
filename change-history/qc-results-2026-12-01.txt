@@ -1,0 +1,121 @@
+Audit Trail Viewer QC - 2026-12-01 18:01:27 EST - user vacation - host pop-os
+
+== A1 System and packages
+PASS  Pop!_OS 24.04
+PASS  package auditd installed
+PASS  package python3-tk installed
+PASS  package python3-docx installed
+
+== A2 Installed files match the project folder
+PASS  /usr/local/bin/audit-trail-view matches audit-trail-view
+PASS  /usr/local/bin/audit-trail-view mode 755, owner root
+PASS  /usr/local/bin/audit-trail-gui matches audit-trail-gui
+PASS  /usr/local/bin/audit-trail-gui mode 755, owner root
+PASS  /usr/local/sbin/audit-trail-daily matches audit-trail-daily
+PASS  /usr/local/sbin/audit-trail-daily mode 755, owner root
+PASS  /usr/local/sbin/audit-trail-usb matches audit-trail-usb
+PASS  /usr/local/sbin/audit-trail-usb mode 755, owner root
+PASS  /usr/local/lib/audit-trail/audit_trail_docx.py matches audit_trail_docx.py
+PASS  /usr/local/lib/audit-trail/audit_trail_docx.py mode 644, owner root
+PASS  /etc/systemd/system/audit-trail-daily.service matches audit-trail-daily.service
+PASS  /etc/systemd/system/audit-trail-daily.service mode 644, owner root
+PASS  /etc/systemd/system/audit-trail-daily.timer matches audit-trail-daily.timer
+PASS  /etc/systemd/system/audit-trail-daily.timer mode 644, owner root
+PASS  /etc/udev/rules.d/99-audit-trail-usb.rules matches 99-audit-trail-usb.rules
+PASS  /etc/udev/rules.d/99-audit-trail-usb.rules mode 644, owner root
+PASS  /usr/share/polkit-1/actions/org.local.audittrail.policy matches org.local.audittrail.policy
+PASS  /usr/share/polkit-1/actions/org.local.audittrail.policy mode 644, owner root
+PASS  /usr/share/applications/audit-trail-viewer.desktop matches audit-trail-viewer.desktop
+PASS  /usr/share/applications/audit-trail-viewer.desktop mode 644, owner root
+PASS  /usr/share/icons/hicolor/scalable/apps/audit-trail-viewer.svg matches audit-trail-viewer.svg
+PASS  /usr/share/icons/hicolor/scalable/apps/audit-trail-viewer.svg mode 644, owner root
+PASS  /usr/share/icons/hicolor/128x128/apps/audit-trail-viewer.png matches audit-trail-viewer.png
+PASS  /usr/share/icons/hicolor/128x128/apps/audit-trail-viewer.png mode 644, owner root
+PASS  /etc/audit-trail.conf present
+PASS  rules file installed
+
+== A3 Version
+PASS  engine version is 0.9.2
+PASS  app version matches engine
+PASS  change history's latest version matches
+
+== A4 auditd running and configured
+PASS  auditd service active
+PASS  auditd enabled at boot
+PASS  auditing enabled (enabled 1)
+PASS  no lost events (lost 0)
+PASS  backlog limit 8192
+PASS  auditd.conf: max_log_file_action = keep_logs
+PASS  auditd.conf: max_log_file = 512
+PASS  auditd.conf: log_format = ENRICHED
+PASS  auditd.conf: space_left = 10%
+PASS  auditd.conf: space_left_action = SYSLOG
+PASS  all rules loaded (34)
+PASS  rule key 'exec' loaded
+PASS  rule key 'file-change' loaded
+PASS  rule key 'export' loaded
+PASS  rule key 'identity' loaded
+PASS  rule key 'config' loaded
+PASS  rule key 'modules' loaded
+PASS  rule key 'software' loaded
+PASS  rule key 'time-change' loaded
+PASS  rule key 'netconnect' loaded
+
+== A5 Daily job timer
+PASS  timer enabled
+PASS  timer has a next run scheduled
+PASS  last daily run succeeded
+
+== A6 Archive, manifest and anchors are consistent
+PASS  manifest exists
+PASS  every manifest entry has its archive file (11)
+PASS  every archive file is listed in the manifest
+PASS  archive file sizes match the manifest
+PASS  archive files are read-only
+PASS  anchors present in /home/vacation/audit-anchors (11)
+PASS  manifest still matches anchor manifest_2026-12-01.txt
+PASS  manifest still matches anchor manifest_2026-12-01_212049.txt
+PASS  manifest still matches anchor manifest_2026-12-01_220330.txt
+PASS  manifest still matches anchor manifest_2026-12-01_221134.txt
+PASS  manifest still matches anchor manifest_2026-12-01_222303.txt
+PASS  manifest still matches anchor manifest_2026-12-01_223256.txt
+PASS  manifest still matches anchor manifest_2026-12-01_223346.txt
+PASS  manifest still matches anchor manifest_2026-12-01_223800.txt
+PASS  manifest still matches anchor manifest_2026-12-01_225821.txt
+PASS  manifest still matches anchor manifest_2026-12-01_225833.txt
+PASS  manifest still matches anchor manifest_2026-12-01_230127.txt
+
+== A7 History ledgers
+PASS  ledger apt-history.log present
+PASS  ledger dpkg.log present
+
+== B1 Engine runs
+PASS  event view runs (JSON)
+PASS  software history runs (JSON)
+PASS  terminal report runs
+
+== B2 File changes are recorded and attributed to you
+PASS  overwrite, rename and delete recorded (found 4)
+PASS  attributed to vacation
+
+== B3 Program launches are recorded
+PASS  test program launch recorded (found 1)
+
+== B4 Connection to the 3D printer address is recorded
+PASS  connection to 192.168.0.103 recorded as 3d-printer (found 1)
+
+== B5 Access events (this script's sudo use)
+PASS  access events recorded (found 59)
+
+== B6 Filters
+PASS  hide-noise never shows more than unfiltered (915 <= 1002)
+PASS  time-of-day filter narrows the view (0 <= 1002)
+
+== B7 Daily job end to end
+PASS  daily job added a manifest line (11 -> 12)
+PASS  a new anchor was written today
+PASS  engine reports the manifest matches the latest anchor
+PASS  no lost events after the tests
+
+== SUMMARY: 89 passed, 0 failed
+All automated checks passed. Continue with the manual test protocol.
