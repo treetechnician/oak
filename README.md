@@ -4,7 +4,7 @@
 
 **FDA 21 CFR Part 11 audit trails, built in-house where the vendor provided none, and tested by trying to break them.**
 
-🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [6-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🤖 [Meet the AI](overview/ai-reviewer.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
+🌐 [Project page](https://treetechnician.github.io/oak/) · 📄 [One-page summary](overview/one-page-summary.pdf) · 📊 [7-slide deck](slides/slide-deck.pdf) · 🗺️ [How the pieces fit](overview/architecture.png) · 🤖 [Meet the AI](overview/ai-reviewer.png) · 🏢 [If it were a lab](overview/lab-network.png) · 🕒 [How it was built](overview/timeline.png) · 📸 [Screenshots](screenshots/next-generation/README.md)
 
 ## The 30-second version
 
@@ -69,6 +69,10 @@ On 5 December the model wrote 177,317 where the facts said 177,316; the check fl
 Built at home on Linux (Pop!_OS), administered from Windows 11, to show what could come next. A video game (*Star Trek: Voyager - Across the Unknown*) plays the part of a lab application, and its save files play the part of regulated data: safe to break, real enough to test. Home and test data only. Each program keeps a `DECISIONS.md`, a contemporaneous record of every decision, test and failure.
 
 ![How the next generation fits together](overview/architecture.png)
+
+**If it were a lab** *(fictional scenario, not intended to represent an in-service network configuration)*. The six programs imagined across two lab buildings with their own firewalls, with System Administrators and Data Owners in buildings of their own, all on one guarded network.
+
+![Fictional lab network](overview/lab-network.png)
 
 **Permissions by user group.** Who may do what, in every application: Operator, System Administrator, Data Owner, Local Admin and System.
 
