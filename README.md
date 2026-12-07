@@ -68,6 +68,10 @@ Built at home on Linux (Pop!_OS), administered from Windows 11, to show what cou
 
 ![How the next generation fits together](overview/architecture.png)
 
+**Network and data flow.** One encrypted way in, from the home network only: Windows reaches Linux by SSH on port 22, through the firewall and a single relay command. No audit data goes out.
+
+![Network and data flow](overview/network.png)
+
 | Program | Version | What it does | Tested |
 | --- | --- | --- | --- |
 | 🔢 **[Event ID Standard](standards/EVENT-ID-STANDARD.md)** | 1.0 | One serial-numbered, hash-chained event ID for every record from every program (e.g. `POPOS1-GAC-01-000000000012`), so a missing or edited record shows. [Code registry](standards/event-id-registry.csv) | Adopted first by Game Access Control |
