@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gov-daemon - Governance core G0.1.0 (root service): the orders register for captain's orders.
+"""gov-daemon - Governance core G0.2.0 (root service): the orders register for captain's orders.
 
 Real-time change control for one lab system, with a register that follows the project's Event ID Standard 1.0
 (event IDs, gapless sequence, SHA-256 hash chain, anchors). In the Star Trek Command module an approved change is a
@@ -13,6 +13,12 @@ own account name and system password (two components), checked here against PAM 
   * Captain (stv-players): acknowledges an approved order; it applies from that moment.
 No one decides on their own request. Anyone in both the data-owners and quality groups may neither request nor
 decide, and System Administrators (trail-admins) may do neither. Wrong passwords are counted and lock the signer out.
+
+Remote use (G0.2.0): the Windows Governance Console connects over SSH with a key that can run only gov-relay,
+which passes requests to this socket. The daemon recognizes such callers itself (from the relay's process and its SSH
+connection, never from anything the caller sends). Over SSH a signer must sign as the account they connected as
+(two factors: the laptop's key and the password), acknowledgments are refused (the captain acknowledges at the
+game), and every remote step is recorded with the laptop's address.
 
   sudo gov-daemon --verify      check the hash chain, sequence and anchors, then exit
 """
@@ -35,7 +41,7 @@ import sys
 import threading
 import time
 
-VERSION = "G0.1.0"
+VERSION = "G0.2.0"
 CONF = "/etc/governance.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
@@ -43,6 +49,8 @@ APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk"
 HEADER = CORE + APP
 TYPES = ("Priority", "Limit", "Prohibition", "Required choice")
 RISKS = ("High", "Medium", "Low")
+RELAY = "/usr/local/bin/gov-relay"
+REMOTE_COMMANDS = {"orders", "verify", "trail", "request", "rescind", "approve", "reject"}
 MEANINGS = {
     "request": "Requested: captain's order {id}",
     "rescind": "Requested: rescission of captain's order {target}",
@@ -51,6 +59,36 @@ MEANINGS = {
     "reject": "Rejected: request {id}",
     "acknowledge": "Acknowledged: captain's order {id} received and understood",
 }
+
+
+def caller_origin(pid, proc="/proc"):
+    """'local', or 'remote over SSH from <address>' when the caller is gov-relay started by sshd.
+
+    Decided from the kernel's view of the calling process (pid from SO_PEERCRED): its command line must be the
+    relay, and an ancestor must be sshd. The address comes from the relay's SSH_CONNECTION, set by sshd."""
+    try:
+        with open(f"{proc}/{pid}/cmdline", "rb") as fh:
+            argv = [a.decode(errors="replace") for a in fh.read().split(b"\0") if a]
+        if RELAY not in argv[:2]:
+            return "local"
+        with open(f"{proc}/{pid}/environ", "rb") as fh:
+            env = dict(e.decode(errors="replace").split("=", 1) for e in fh.read().split(b"\0") if b"=" in e)
+        p, seen_sshd = pid, False
+        for _ in range(8):
+            with open(f"{proc}/{p}/stat") as fh:
+                p = int(fh.read().rsplit(")", 1)[1].split()[1])
+            if p <= 1:
+                break
+            with open(f"{proc}/{p}/comm") as fh:
+                if fh.read().strip().startswith("sshd"):
+                    seen_sshd = True
+                    break
+        conn = env.get("SSH_CONNECTION", "").split()
+        if not seen_sshd or not conn:
+            return "local"
+        return f"remote over SSH from {conn[0]}"
+    except (OSError, ValueError, IndexError):
+        return "local"
 
 
 # ------------------------------------------------------------------ configuration
@@ -441,6 +479,14 @@ class Service:
         where = f"; entered by desktop account {caller}" + (f"; {origin}" if origin != "local" else "")
         cmd = req.get("cmd")
         self.expire()
+        remote = origin != "local"
+        if remote and cmd not in REMOTE_COMMANDS:
+            why = ("the captain acknowledges at the game, not over SSH" if cmd == "acknowledge"
+                   else "that command isn't available over SSH")
+            return self.refuse(str(req.get("signer", "")) or caller, cmd or "command", str(req.get("order_id", "")), why, where)
+        if remote and cmd in ("request", "rescind", "approve", "reject") and str(req.get("signer", "")).strip() != caller:
+            return self.refuse(str(req.get("signer", "")) or caller, cmd, str(req.get("order_id", "")),
+                               f"over SSH, sign as the account you connected as ({caller})", where)
         if cmd == "orders":
             return {"result": "ok", "module": self.cfg["MODULE_NAME"], "labs": self.labs(),
                     "orders": [self.summary(o) for o in self.st["orders"].values()]}
@@ -608,11 +654,11 @@ class Service:
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         creds = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        _pid, uid, _gid = struct.unpack("3i", creds)
+        pid, uid, _gid = struct.unpack("3i", creds)
         try:
             req = json.loads(self.rfile.readline(1 << 20).decode())
             with self.server.service.register.lock:
-                reply = self.server.service.handle(req, uid)
+                reply = self.server.service.handle(req, uid, caller_origin(pid))
                 self.server.service.register.save_state()
         except Exception as exc:
             reply = {"result": "error", "message": f"service error: {exc}"}

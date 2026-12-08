@@ -96,6 +96,24 @@ check("Quality approves; the order is rescinded", r.get("result") == "ok" and sv
 r = call(cmd="acknowledge", order_id=oid, signer="vacation", password="player-pw")
 check("a rescinded order can't be acknowledged", r.get("result") == "error", r)
 
+# --- remote use (G0.2.0): over SSH, sign as the connected account; no acknowledgment over SSH
+REMOTE = "remote over SSH from 192.168.0.9"
+d.pwd.getpwuid = lambda uid: type("P", (), {"pw_name": "towner"})
+r = svc.handle(dict(GOOD, reason="Remote request"), 1001, REMOTE); rq = r.get("order_id", "")
+check("remote: Data Owner requests over SSH as the connected account", r.get("result") == "ok", r)
+d.pwd.getpwuid = lambda uid: type("P", (), {"pw_name": "tquality"})
+r = svc.handle(dict(cmd="approve", order_id=rq, reason="ok", signer="towner", password="owner-pw"), 1002, REMOTE)
+check("remote: signing as a different account than the one connected is refused", r.get("result") == "denied" and "connected as" in r.get("message", ""), r)
+r = svc.handle(dict(cmd="approve", order_id=rq, reason="Remote approval", signer="tquality", password="quality-pw"), 1002, REMOTE)
+check("remote: Quality approves over SSH", r.get("result") == "ok", r)
+d.pwd.getpwuid = lambda uid: type("P", (), {"pw_name": "vacation"})
+r = svc.handle(dict(cmd="acknowledge", order_id=rq, signer="vacation", password="player-pw"), 1000, REMOTE)
+check("remote: acknowledgment over SSH refused (the captain acknowledges at the game)", r.get("result") == "denied", r)
+rows_now = svc.register.rows()
+check("remote: every remote step records the laptop's address", all("192.168.0.9" in x["detail"] for x in rows_now[-4:]), [x["detail"] for x in rows_now[-4:]])
+r = svc.handle(dict(cmd="acknowledge", order_id=rq, signer="vacation", password="player-pw"), 1000)
+check("the captain then acknowledges locally", r.get("result") == "ok", r)
+
 # --- every refusal and signature is on the record
 rows = svc.register.rows()
 acts = [x["action"] for x in rows]

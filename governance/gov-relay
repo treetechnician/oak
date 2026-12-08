@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""gov-relay - Governance core G0.2.0 remote relay.
+
+Run by sshd for the Governance Console laptop key, and nothing else (the key's authorized_keys line forces this
+command). Reads one JSON request per line on standard input, passes each to the governance service's local socket,
+and writes the service's one-line reply to standard output. It adds, changes and records nothing itself: the
+governance service decides what a remote caller may do and records it.
+"""
+
+import json
+import os
+import socket
+import sys
+
+SOCKET = os.environ.get("GOV_SOCKET", "/run/governance/gov.sock")
+MAX_LINE = 1 << 20
+
+
+def ask(line):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(60)
+        s.connect(SOCKET)
+        s.sendall(line)
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(1 << 20)
+            if not chunk:
+                break
+            data += chunk
+    return data
+
+
+def main():
+    inp, out = sys.stdin.buffer, sys.stdout.buffer
+    while True:
+        line = inp.readline(MAX_LINE + 1)
+        if not line:
+            return
+        try:
+            if len(line) > MAX_LINE or not isinstance(json.loads(line), dict):
+                raise ValueError("one JSON object per line, at most 1 MB")
+            reply = ask(line if line.endswith(b"\n") else line + b"\n")
+        except (ValueError, OSError) as exc:
+            reply = (json.dumps({"result": "error", "message": f"relay: {exc}"}) + "\n").encode()
+        out.write(reply if reply.endswith(b"\n") else reply + b"\n")
+        out.flush()
+
+
+if __name__ == "__main__":
+    main()

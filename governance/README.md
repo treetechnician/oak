@@ -1,4 +1,4 @@
-# Governance core G0.1.0 (stage 2)
+# Governance core G0.2.0 (stages 2 and 3)
 
 The Linux side of real-time change control: the **orders register** for captain's orders, the **electronic signatures** that make them, and the `gov` command-line tool. The Windows Governance Console (stage 3) and the Starfleet Command panel (stage 4) will talk to the same service. Design: [design-plan.md](design-plan.md).
 
@@ -42,12 +42,35 @@ gov register 20               the last 20 register records (Data Owner, Quality,
 gov verify                    check the hash chain, sequence and anchors
 ```
 
+## Windows Governance Console (stage 3)
+
+The console runs on the Windows laptop and talks to this service over SSH.
+- **Lab systems:** you choose a lab system; Star Trek: Voyager - Across the Unknown opens the **Star Trek Command** module.
+- **Accounts:** you work as one account at a time, a Data Owner or Quality.
+- **Signing:** each signature still takes that account's password, checked on the PC.
+
+Over SSH, the service enforces three rules:
+- **Sign as the account you connected as:** two factors, the laptop's key and the password.
+- **No acknowledgments over SSH:** the captain acknowledges at the game.
+- **Every step is recorded with the laptop's address.**
+
+Setup, in order:
+
+1. **On the laptop:** `powershell -ExecutionPolicy Bypass -File windows\setup-laptop.ps1` puts `governance-laptop-key.pub` on the Desktop. Copy that file to the PC (it's the public half, safe to copy).
+2. **On the PC:** `sudo bash remote-setup.sh --key governance-laptop-key.pub` turns on the SSH server. It's limited to the home network, the Data Owner and Quality accounts, and key sign-in, and the key can run only `gov-relay`. Note the address and fingerprint it prints.
+3. **On the laptop:** `powershell -ExecutionPolicy Bypass -File windows\setup-laptop.ps1 -PcAddress <address>`. Check the fingerprint matches, and it makes the **Governance Console** shortcut.
+
+Safety: this opens a door for prototyping. `sudo bash remote-setup.sh --remove` closes it again.
+
 ## Files
 
 | File | Installed as | What |
 | --- | --- | --- |
 | `gov-daemon` | `/usr/local/sbin/gov-daemon` | The service, the only writer of the register |
 | `gov` | `/usr/local/bin/gov` | The command-line tool |
+| `gov-relay` | `/usr/local/bin/gov-relay` | Passes the console's requests from SSH to the service (stage 3) |
+| `remote-setup.sh` | - | Turns the console's SSH link on, or off with `--remove` |
+| `windows/` | laptop | `setup-laptop.ps1` and `GovernanceConsole.ps1` |
 | `governance.conf` | `/etc/governance.conf` | Lab systems, role groups, lockout, Event ID source POPOS1-GOV-01 |
 | `governance.pam` | `/etc/pam.d/governance` | Password check (system password only) |
 | `governance.service` | `/etc/systemd/system/` | Starts the service at boot |
