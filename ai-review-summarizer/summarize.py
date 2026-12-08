@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""AI Review Summarizer A0.2.2 - drafts a plain-English review summary of an Audit Trail Viewer export.
+"""AI Review Summarizer A0.3.0 - drafts a plain-English review summary of an Audit Trail Viewer export,
+or (A0.3.0) of a Game Input Trail export window: each decision is a [REVIEW] fact, worded under the same checks.
 
 A DISCRETE program: it only reads an exported CSV and writes text files into its own outputs/ folder.
 It never touches the audit trail capture, archive or viewer.
@@ -23,6 +24,9 @@ Usage:
   python3 summarize.py EXPORT.csv --by user          one draft per user
   python3 summarize.py EXPORT.csv --only 2026-12-05  just that day (or user, with --by user)
   python3 summarize.py EXPORT.csv --facts-only       facts and checks only, no model (works with Ollama off)
+  python3 summarize.py GAME-EXPORT.csv [--cpu] [--out FILE]
+                                                     a Game Input Trail window (A0.3.0): one draft for the window;
+                                                     --cpu keeps the model off the graphics card (during play)
 """
 
 import argparse
@@ -38,10 +42,12 @@ import textwrap
 import urllib.error
 import urllib.request
 
-VERSION = "A0.2.2"
+VERSION = "A0.3.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "outputs")
 PROMPT_FILE = os.path.join(HERE, "prompts", "summary-prompt-v1.3.txt")
+GAME_PROMPT_FILE = os.path.join(HERE, "prompts", "game-review-prompt-v1.0.txt")
+GAME_MAX_DECISIONS = 4    # stage 1: at most 4 decisions per window keeps a review near 36 s on the processor
 
 # Model settings (fixed; see README before changing anything here)
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
@@ -303,12 +309,13 @@ def build_facts(evs):
 
 
 # ------------------------------------------------------------------ prompt and model
-def load_prompt():
-    with open(PROMPT_FILE, encoding="utf-8") as fh:
+def load_prompt(path=None):
+    path = path or PROMPT_FILE
+    with open(path, encoding="utf-8") as fh:
         text = fh.read()
     m = re.search(r"^PROMPT-VERSION:\s*(\S+)", text, re.M)
     if not m:
-        raise SystemExit(f"{PROMPT_FILE} has no PROMPT-VERSION line.")
+        raise SystemExit(f"{path} has no PROMPT-VERSION line.")
     body = text.split("\n---\n", 1)[1] if "\n---\n" in text else text
     return m.group(1), body
 
@@ -334,12 +341,12 @@ def estimate_tokens(text):
     return len(text) // 3 + 1      # conservative: about 3 characters per token for this kind of text
 
 
-def ask_model(prompt):
+def ask_model(prompt, cpu=False):
     host = urllib.request.urlparse(OLLAMA_URL).hostname
     if host not in ("127.0.0.1", "localhost"):
         raise SystemExit("Refusing to send data anywhere but the local Ollama service (127.0.0.1).")
     body = json.dumps({"model": MODEL, "prompt": prompt, "stream": False, "think": False,
-                       "options": {"temperature": 0, "seed": SEED, "num_ctx": NUM_CTX}}).encode()
+                       "options": dict({"temperature": 0, "seed": SEED, "num_ctx": NUM_CTX}, **({"num_gpu": 0} if cpu else {}))}).encode()
     req = urllib.request.Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=600) as resp:
@@ -361,7 +368,7 @@ def numbers(text):
     return {n.replace(",", "").rstrip(".") for n in NUM.findall(text)}
 
 
-def verify(draft, facts, all_ids, scope_text):
+def verify(draft, facts, all_ids, scope_text, own_statement=False):
     problems, cited = [], []
     fact_ids = {i for f in facts for i in f["cites"]}
     allowed = numbers(facts_block(facts) + " " + scope_text)
@@ -388,10 +395,24 @@ def verify(draft, facts, all_ids, scope_text):
     limit = max(MAX_STATEMENTS, len(facts))
     if len(statements) > limit:
         problems.append(f"{len(statements)} statements; the limit is {limit}")
+    # Game windows (A0.3.1): the Scope statement cites the first and last decisions and must not stand in for a
+    # decision's own statement. A decision's own statement cites that one decision and nothing else. (A0.3.0 skipped
+    # the first statement instead, which failed every one-decision window: there the model writes one statement for
+    # both facts, since they cite the same ID, and that statement was skipped as the Scope.)
+    def ids_of(st):
+        return set(ID_PATTERN.findall(" ".join(re.findall(r"\[([^\]]*)\]", st))))
+    body = [st for st in statements if len(ids_of(st)) == 1] if own_statement else statements
+    body_cited = {i for st in body for i in ids_of(st)}
     for f in facts:
-        own = set(f["cites"]) - {i for g in facts if g is not f for i in g["cites"]} or set(f["cites"])
-        if f["flag"] and not own & set(cited):
-            problems.append(f"{f['id']} ({f['title']}) is marked [REVIEW] but no statement cites it")
+        if own_statement:
+            own = set(f["cites"]) - {i for g in facts if g is not f and g["title"] != "Scope" for i in g["cites"]} or set(f["cites"])
+            covered = own & body_cited
+        else:
+            own = set(f["cites"]) - {i for g in facts if g is not f for i in g["cites"]} or set(f["cites"])
+            covered = own & set(cited)
+        if f["flag"] and not covered:
+            problems.append(f"{f['id']} ({f['title']}) is marked [REVIEW] but no statement cites it"
+                            + (" (other than the Scope statement)" if own_statement else ""))
         if f.get("caveat"):
             citing = [st for st in statements if own & set(ID_PATTERN.findall(" ".join(re.findall(r"\[([^\]]*)\]", st))))]
             if citing and not any(f["caveat"].lower() in st.lower() for st in citing):
@@ -457,6 +478,113 @@ def write_draft(path_in, info, digest, scope, facts, draft, problems, cited, pro
     return "\n".join(lines)
 
 
+# ------------------------------------------------------------------ game windows (A0.3.0)
+def is_game_export(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.readline().startswith("# Game Input Trail")
+
+
+def read_game_export(path):
+    """Header info and decision events from a Game Input Trail export. IDs: the event_id column, else 'L' + line."""
+    info, rows = {}, []
+    with open(path, newline="", encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+    body = [l for l in lines if not l.startswith("#")]
+    for l in lines:
+        m = re.match(r"#\s*(Host|Window|Session files|Filters):\s*(.*)", l)
+        if m:
+            info[m.group(1)] = m.group(2).strip()
+    info.setdefault("Viewer", lines[0].lstrip("# ").strip() if lines else "")
+    info["Period"] = info.get("Window", "?")
+    offset = len(lines) - len(body)
+    has_id = False
+    for n, r in enumerate(csv.DictReader(body), start=offset + 2):
+        when = dt.datetime.strptime(r["time_utc"].replace(" UTC", ""), "%Y-%m-%d %H:%M:%S.%f").replace(
+            tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
+        eid = r.get("event_id") or f"L{n}"
+        has_id = has_id or bool(r.get("event_id"))
+        rows.append(Event(eid, n, when, r, 1))
+    info["id_kind"] = "event_id column (Event ID Standard)" if has_id else "line numbers in the input file"
+    info["skipped"] = 0
+    return info, rows
+
+
+def part(detail, key):
+    m = re.search(rf"\b{key}: (.*?)(?: \| |$)", detail)
+    return m.group(1).strip() if m else ""
+
+
+def decision_text(kind, detail):
+    """One decision in brief, plain words: what was chosen or what happened, without the surrounding dialogue."""
+    pieces = [p.strip() for p in detail.split(" | ")]
+    if kind == "game decision":
+        event, chose = pieces[0] or "(event not recorded)", part(detail, "chose") or "(choice not recorded)"
+        return f'at "{event}", chose "{chose}"', ""
+    if kind in ("game dialogue choice", "game crew report choice"):
+        m = re.search(r"chose: (.*?) \[([^\]]*)\]", detail)
+        chose, how = (m.group(1), m.group(2)) if m else (part(detail, "chose") or pieces[-1], "")
+        where = pieces[0] if kind == "game dialogue choice" else "crew report"
+        caveat = "" if how.startswith("matched") or not how else "resolved by last highlight"
+        return f'in dialogue ({where}), chose "{chose}"', caveat
+    if kind == "game away mission":
+        return f"away mission: {pieces[0]}", ""
+    if kind == "game combat":
+        won = "won" if "won" in pieces else ("lost" if "lost" in pieces else "result not recorded")
+        return f"combat {won}, {'ambushed' if 'ambush' in pieces else 'not ambushed'}", ""
+    if kind in ("game research", "game building"):
+        what = re.sub(r"^completed:?\s*", "", pieces[0])
+        return f'{kind.split()[1]} completed: "{what}"', ""
+    return f"{kind.replace('game ', '')}: {pieces[0]}", ""
+
+
+def game_facts(evs):
+    facts = [{"id": "F1", "title": "Scope", "text": f"{len(evs)} decision{'s' if len(evs) != 1 else ''} from "
+              f"{evs[0].when:%H:%M:%S} to {evs[-1].when:%H:%M:%S}.", "cites": examples(evs), "flag": False, "caveat": ""}]
+    for e in evs:
+        text, caveat = decision_text(e.row["event"], e.row["detail"])
+        facts.append({"id": f"F{len(facts) + 1}", "title": f"Decision at {e.when:%H:%M:%S}", "text": text + ".", "cites": [e.eid],
+                      "flag": True, "caveat": caveat})
+    return facts
+
+
+def main_game(args):
+    info, events = read_game_export(args.export)
+    host = info.get("Host", "")
+    if host not in ALLOWED_HOSTS | set(args.allow_host):
+        raise SystemExit(f"This export is from host '{host or 'unknown'}', not the home PC. "
+                         f"This program is for home and test data only.")
+    if not events:
+        raise SystemExit("The export has no decisions.")
+    if len(events) > GAME_MAX_DECISIONS:
+        raise SystemExit(f"{len(events)} decisions in this window; at most {GAME_MAX_DECISIONS} per review (split the window).")
+    events.sort(key=lambda e: (e.when, e.line))
+    all_ids = {e.eid for e in events}
+    digest = sha256(args.export)
+    scope = f"game window {info.get('Window', '?')}"
+    facts = game_facts(events)
+    draft, problems, cited, meta, notes, given, version = None, [], [], "none (facts only)", [], [], "-"
+    if not args.facts_only:
+        version, body = load_prompt(GAME_PROMPT_FILE)
+        given = facts
+        prompt = body.replace("{SCOPE}", scope).replace("{FACTS}", facts_block(given))
+        draft, data = ask_model(prompt, cpu=args.cpu)
+        problems, cited = verify(draft, given, all_ids, scope, own_statement=True)
+        notes = notes_for(draft)
+        device = "processor only" if args.cpu else "graphics card allowed"
+        meta = (f"{data.get('model', MODEL)} via Ollama (127.0.0.1), temperature 0, thinking off, seed {SEED}, "
+                f"context {NUM_CTX}; device: {device}; prompt {data.get('prompt_eval_count', '?')} tokens, "
+                f"answer {data.get('eval_count', '?')} tokens")
+    text = write_draft(args.export, info, digest, scope, facts, draft, problems, cited, version, meta, notes, given)
+    text = text.replace("Prompt:     summary-prompt v", "Prompt:     game-review-prompt v").replace(
+        f"({os.path.basename(PROMPT_FILE)})", f"({os.path.basename(GAME_PROMPT_FILE)})")
+    out = args.out or os.path.join(OUT_DIR, f"{os.path.splitext(os.path.basename(args.export))[0]}__review__"
+                                            f"{dt.datetime.now():%Y%m%d-%H%M%S}.txt")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    print(f"{out}  ({'facts only' if draft is None else ('CHECK FAILED' if problems else 'check passed')})")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Draft a plain-English review summary of an Audit Trail Viewer export.")
     ap.add_argument("export", help="CSV exported from Audit Trail Viewer")
@@ -464,7 +592,11 @@ def main():
     ap.add_argument("--only", help="just this day (YYYY-MM-DD) or user")
     ap.add_argument("--facts-only", action="store_true", help="compute facts and write them without using the model")
     ap.add_argument("--allow-host", action="append", default=[], help="also accept exports from this host name")
+    ap.add_argument("--cpu", action="store_true", help="game windows: keep the model off the graphics card")
+    ap.add_argument("--out", help="game windows: write the draft to this file")
     args = ap.parse_args()
+    if is_game_export(args.export):
+        return main_game(args)
 
     info, events = read_export(args.export)
     host = info.get("Host", "")

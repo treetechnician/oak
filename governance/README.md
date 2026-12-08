@@ -1,4 +1,4 @@
-# Governance core G0.3.0 (stages 2 to 4)
+# Governance core G0.4.0 (stages 2 to 4, and the review loop with ALL STOP)
 
 The Linux side of real-time change control: the **orders register** for captain's orders, the **electronic signatures** that make them, and the `gov` command-line tool. The Windows Governance Console (stage 3) and the Starfleet Command panel (stage 4) will talk to the same service. Design: [design-plan.md](design-plan.md).
 
@@ -70,6 +70,29 @@ A small window beside the game, `starfleet-panel`. It shows new captain's orders
 - **Game starts are held** while an order waits (Game Access Control 0.5.0), and the hold is recorded. Every allowed start opens the panel.
 - **Ignoring the panel becomes a finding.** An order that arrives during play and goes unacknowledged for 10 minutes of play is recorded as a finding (proposed severity Minor).
 
+## The review loop and ALL STOP (G0.4.0)
+
+`gov-loop` (root service) runs the loop of the design plan through the existing audit trail system.
+
+1. **Game Input Trail records each decision.**
+2. **The loop exports a window.** As soon as a decision appears, it exports a window of up to 4 unreviewed decisions.
+3. **The summarizer reviews it.** The existing AI Review Summarizer reviews the window on the processor, about 36 s during play.
+4. **The reconciler checks the review.** It uses the review only if:
+   - the summarizer's own check passed;
+   - the input is the same (matching fingerprint);
+   - every decision has a statement of its own;
+   - each chosen option is quoted as recorded.
+5. **The reconciler checks the decisions.** It compares each decision with the orders in force and records each break, with a proposed severity, for Quality to confirm.
+
+An order can be marked **ALL STOP on a breach**. When the reconciler finds such an order broken, the service:
+- freezes the game in place (nothing lost);
+- shows ALL STOP on the panel, with a notification;
+- records the loop's reaction time, from the decision to the stop.
+
+Only Quality may release it, with a signature: `gov release`, or **Release ALL STOP...** in the console. The game then continues exactly where it was.
+
+Reviews and their window exports are kept in `/var/lib/governance/reviews`. Tests: `python3 test/test_loop.py` (20 checks, with a stand-in model).
+
 ## Files
 
 | File | Installed as | What |
@@ -77,6 +100,7 @@ A small window beside the game, `starfleet-panel`. It shows new captain's orders
 | `gov-daemon` | `/usr/local/sbin/gov-daemon` | The service, the only writer of the register |
 | `gov` | `/usr/local/bin/gov` | The command-line tool |
 | `starfleet-panel` | `/usr/local/bin/starfleet-panel` | The Starfleet Command panel (stage 4) |
+| `gov-loop` | `/usr/local/sbin/gov-loop` | The review loop: AI review, reconciler, ALL STOP |
 | `gov-relay` | `/usr/local/bin/gov-relay` | Passes the console's requests from SSH to the service (stage 3) |
 | `remote-setup.sh` | - | Turns the console's SSH link on, or off with `--remove` |
 | `windows/` | laptop | `setup-laptop.ps1` and `GovernanceConsole.ps1` |

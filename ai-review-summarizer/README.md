@@ -1,4 +1,4 @@
-# AI Review Summarizer A0.2.2
+# AI Review Summarizer A0.3.1
 
 Drafts a plain-English review summary of an **Audit Trail Viewer** export, using a local AI model. Home build and demonstration only.
 
@@ -57,6 +57,15 @@ Drafts a plain-English review summary of an **Audit Trail Viewer** export, using
 python3 test/run_tests.py
 ```
 33 tests on a small made-up export with known answers: facts, event IDs, the merged-repeat count, every check, and the request sent to the model (using a stand-in for Ollama, so the real model isn't needed).
+
+## Game windows (A0.3.0)
+
+The governance review loop (`../governance/gov-loop`) feeds the summarizer windows of up to 4 decisions exported from Game Input Trail: `python3 summarize.py GAME-EXPORT.csv [--cpu] [--out FILE]`. The model's job is the same: it puts facts the script computed into words, and cites them.
+
+- **One fact per decision.** The script makes each decision its own fact, marked [REVIEW]. The fact is brief: what was chosen or what happened, without the surrounding dialogue. Stage 1 of the governance plan showed brief facts are both faster and more faithful.
+- **A short prompt.** Prompt `game-review-prompt-v1.0.txt` asks for statements of 12 words or fewer, quoting the option exactly.
+- **A stricter check for game windows.** Each decision needs a statement of its own: one that cites that decision and no other. The Scope statement, which cites the first and last decisions, doesn't count. (A0.3.1: A0.3.0 skipped the first statement instead, which failed every one-decision window, where the model writes one statement for both facts.) Audit-trail reviews are checked as before.
+- **Processor only during play.** `--cpu` keeps the model off the graphics card, because the game needs it (stage 1). The draft header names the device used.
 
 ## Known limitations
 

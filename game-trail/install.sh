@@ -77,6 +77,7 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 echo "==> Starting the recorder"
 systemctl daemon-reload
 systemctl enable --now game-trail.service
+systemctl restart game-trail.service     # 0.3.0: an update must replace a recorder that is already running
 sleep 2
 
 echo "==> Checks"

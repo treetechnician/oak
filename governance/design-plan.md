@@ -173,6 +173,18 @@ Each stage ends with its challenge tests recorded in the decision log.
 
 Later: orders shown inside the game through the mod, after a feasibility check.
 
+## Amendment: ALL STOP (7 December 2026)
+
+Decided by the user on 7 December, after stages 1 to 5.
+- **What it is:** an order may be marked **ALL STOP on a breach**, for non-compliances that must halt play, such as a prohibited dialogue option. It tests the loop's reaction time.
+- **What triggers it:** the reconciler, through the AI review loop, finds such an order broken.
+- **What happens:**
+  - the game freezes in place, with nothing lost;
+  - the Starfleet Command panel shows ALL STOP, with a notification;
+  - the register records the stop, with the loop's reaction time from the decision.
+- **Release:** only Quality may release it, with a signature, and the game then continues where it was.
+- **Expected reaction time:** about the AI review's 36 seconds plus a few seconds, because the stop waits for the review, as the loop requires.
+
 ## Stated plainly
 
 A home prototype. A video game stands in for a lab system, its decisions for lab actions, and captain's orders for approved changes. Nothing touches the work instrument. The AI model only words facts the script computed; it decides nothing. The reconciler's verdicts come from the decisions the review reports, checked against the record, and become records only when Quality confirms them. How close to real time the loop gets depends on the model's speed on this PC, which stage 1 measures and the report states.

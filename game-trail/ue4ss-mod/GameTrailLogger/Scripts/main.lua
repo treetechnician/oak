@@ -230,7 +230,10 @@ function CHOICE.SetContent(self, InChoiceText)
     if t == "" then return end
     local name = try(function() return self:get():GetFullName() end)
     if name then choice_text[name] = t end
-    if not offered_seen[t] then offered_seen[t] = true; offered[#offered + 1] = t end
+    if not offered_seen[t] then
+        offered_seen[t] = true; offered[#offered + 1] = t
+        emit("DIALOGUE OFFERED", t)          -- 0.3.0: each option as it appears, before the choice
+    end
 end
 function CHOICE.OnHoveredChoice(self)
     local name = try(function() return self:get():GetFullName() end)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install or update the Governance core G0.3.0 on Pop!_OS 24.04 (also updates Game Access Control's gate to 0.5.0).
+# Install or update the Governance core G0.4.0 on Pop!_OS 24.04 (also updates Game Access Control's gate to 0.5.0,
+# and installs a root-owned copy of the AI Review Summarizer for the review loop).
 # Usage:  sudo bash install.sh --quality QUALITY_ACCOUNT
 #   QUALITY_ACCOUNT: an existing account that will hold the Quality role (Starfleet Command). It must not be a
 #   Data Owner or a System Administrator (separation of duties); the installer refuses such an account.
@@ -35,6 +36,12 @@ install -m 644 "$HERE/governance.pam" /etc/pam.d/governance
 install -m 755 "$HERE/gov-daemon" /usr/local/sbin/gov-daemon
 install -m 755 "$HERE/gov"        /usr/local/bin/gov
 install -m 755 "$HERE/starfleet-panel" /usr/local/bin/starfleet-panel
+install -m 755 "$HERE/gov-loop"        /usr/local/sbin/gov-loop
+# The review loop runs the existing AI Review Summarizer as root, so it runs a root-owned copy, never the project folder's
+install -d -m 755 /usr/local/lib/ai-review-summarizer/prompts
+install -m 755 "$HERE/../ai-review-summarizer/summarize.py" /usr/local/lib/ai-review-summarizer/summarize.py
+install -m 644 "$HERE/../ai-review-summarizer/prompts/"*.txt /usr/local/lib/ai-review-summarizer/prompts/
+install -m 644 "$HERE/gov-loop.service" /etc/systemd/system/gov-loop.service
 install -m 644 "$HERE/starfleet-panel.desktop" /usr/share/applications/starfleet-panel.desktop
 dpkg -s python3-tk >/dev/null 2>&1 || apt-get install -y python3-tk >/dev/null
 dpkg -s libnotify-bin >/dev/null 2>&1 || apt-get install -y libnotify-bin >/dev/null
@@ -54,6 +61,8 @@ systemctl daemon-reload
 systemctl enable governance >/dev/null
 systemctl restart governance
 for _ in $(seq 1 50); do [[ -S /run/governance/gov.sock ]] && break; sleep 0.2; done
+systemctl enable gov-loop >/dev/null
+systemctl restart gov-loop
 
 echo "==> Recording this register's genesis in the Event ID registry"
 REG="$HERE/../standards/event-id-registry.csv"
@@ -77,6 +86,10 @@ check "$QUALITY is not a Data Owner"      "! id -nG $QUALITY | grep -qw data-own
 check "$QUALITY is not an administrator"  "! id -nG $QUALITY | grep -qw trail-admins"
 check "command-line tool installed"       "test -x /usr/local/bin/gov"
 check "Starfleet Command panel installed" "test -x /usr/local/bin/starfleet-panel"
+check "review loop running"               "systemctl is-active --quiet gov-loop"
+check "summarizer copy for the loop (A0.3.0)" "grep -q 'VERSION = \"A0.3.' /usr/local/lib/ai-review-summarizer/summarize.py"
+check "game trail viewer exports windows (0.3.0)" "/usr/local/bin/game-trail-view --verify >/dev/null 2>&1; grep -q 'VERSION = \"0.3.' /usr/local/bin/game-trail-view"
+check "local model service running"       "systemctl is-active --quiet ollama"
 check "launch gate holds for orders (0.5.0)" "! test -x /usr/local/bin/gac-gate || grep -q 'VERSION = \"0.5.' /usr/local/bin/gac-gate"
 echo
 if [[ $fails -eq 0 ]]; then

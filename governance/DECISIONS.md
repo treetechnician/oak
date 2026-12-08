@@ -105,3 +105,53 @@ Stage 3 closed 7 December 2026.
 
 - **The service reports the caller's roles** with the order list.
 - **The console greys out the other role's buttons.** Working as Quality, the Data Owner buttons are off, and the reverse. The service still checks every role itself; this only stops the console offering actions that would be refused. Tests 43 of 43.
+
+## G0.4.0, 7 December 2026 (stages 6 and 7 in working form: the review loop and ALL STOP)
+
+**Decisions (user, 20:46 to 20:49).**
+- **What the reconciler acts on.** Some non-compliances should *stop* play, to test the loop's reaction time, for example a prohibited dialogue option.
+- **Stop action:** freeze the game, plus a full ALL STOP alert.
+- **Trigger:** through the AI review loop, not a direct code check, because the loop's reaction time is what's being evaluated.
+- **Release:** a signature by Quality.
+
+**Built.**
+- **gov-loop:** the review loop and reconciler.
+- **Summarizer A0.3.0:** game windows.
+- **Game Input Trail viewer:** adds the host to its export, which the summarizer requires.
+- **Orders** can carry "ALL STOP on a breach".
+- **The service** freezes the game with SIGSTOP and resumes it with SIGCONT on Quality's release.
+- **The panel** shows ALL STOP and how far the review has reached.
+- **The console and `gov`:** the stop flag and the release. Prohibitions may now name an option anywhere, not only at one event.
+
+**Found by the tests, and fixed before use.**
+- **The Scope line could hide a missing decision.** The opening Scope statement cites the window's first and last decisions, so a review that left a decision out could still pass, in the summarizer's own check and in the reconciler's. Now each decision needs a statement of its own. The stricter rule applies to game windows only, so the audit-trail reviews (33 existing tests) behave as before.
+- **The reconciler misread the heading.** It took the dashed underline under "DRAFT SUMMARY" as the first statement. Statements now start with "- ".
+
+**Tests:**
+- review loop 20 of 20, with a stand-in model;
+- core 43 of 43;
+- summarizer 33 of 33.
+
+## G0.4.1 and summarizer A0.3.1, 7 December 2026 (first live ALL STOP tests)
+
+**Found in the live tests (21:00 to 22:08).**
+- **Every one-decision review failed.** A window with one decision gives the model two facts, the Scope and the decision, that cite the same event ID. The model wrote a single statement for both. The G0.4.0 check skipped the first statement as the Scope, so the decision counted as "left out" and the review was not used. 7 of 13 live reviews failed this way. An unusable review can't trigger a stop.
+- **The game trail has blind spots,** so some orders can never be checked:
+  - leaving an event without acting ("Abandon.", "Leave for now."): no result appears, so the mod records no choice;
+  - answers to crew reports: the mod's hook has never fired, in 20 reports;
+  - some event results are recorded with no event name and no choice text (Marine Ecosystem, Trading Station, Abandoned Mining Station).
+  CC-2026-007 ("We have nothing to spare") and CC-2026-008 ("Abandon.") fall in the first two, so they could never trip.
+- **The loop does work.** At 22:02:31 it recorded "order broken" for CC-2026-006: Warp Field Diagnostics was completed (21:59:38) before Bussard Collectors Level 2. Proposed severity Major.
+- **Reaction time.** Reviews took 25 to 182 s on the processor. The lag behind the last decision was 47 to 214 s, because windows queue behind one another.
+
+**Fixed.**
+- A decision's own statement is now the one that cites that decision and no other, in both the summarizer's check (A0.3.1) and the reconciler's (G0.4.1). The Scope statement cites two IDs, so it still can't stand in for a decision. The old rule is kept out by a new test that replays the live failure.
+
+**Still open.**
+- A warning when an order names an option the trail has never recorded.
+- A probe session to close the mod's blind spots.
+
+**Tests:**
+- review loop 22 of 22 (the two new checks fail on G0.4.0);
+- core 43 of 43;
+- summarizer 33 of 33.

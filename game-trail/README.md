@@ -1,4 +1,4 @@
-# Game Input Trail 0.2.2
+# Game Input Trail 0.3.0
 
 An audit trail of your own play in **Star Trek: Voyager - Across the Unknown**, built on the same ideas as the audit trail project: recorded as it happens, attributed to a person, archived read-only, with a manifest and anchor copies.
 
@@ -100,6 +100,8 @@ Save versions take about 0.2 MB each; a busy hour of autosaves is roughly 10 MB.
 `sudo bash uninstall.sh` stops and removes the recorder and viewer, and keeps the archive, save versions and anchors. The game mod is left in place; switch it off as above.
 
 ## Version history
+
+- **0.3.0** (7 December 2026, governance stage 5): **event IDs.** Every row carries an event ID under the Event ID Standard 1.0 (source POPOS1-GIT-01). IDs are numbered without gaps across sessions, with a SHA-256 hash chain; `game-trail-view --verify` checks it. `game-trail-view --export --since "..." [--decisions]` exports a time window from the command line, including the session still being recorded (with sudo); this is the AI review's input during play. GameTrailLogger logs each dialogue option as it is offered (`game dialogue offered`), before the choice. Tests: `python3 test/test_ids.py`, 10 checks.
 
 - **0.2.2** (6 December 2026): a session starts only when the game's own program runs (`GAME_EXE`), not when a launcher mentions the game; the access gate's password entry is no longer recorded, not even as a count of keys (session B showed its length).
 - **0.2.1** (6 December 2026): viewer export header lines are written as plain `#` lines and never quoted (a filter containing a comma or quote mark made the header line start with a quote, so programs reading the export didn't recognize it as a header); GameTrailLogger 0.1.1: the chosen dialogue option is matched directly in the game's choice table, research items named in plain words, the game's `{ExternalText}` placeholder explained.

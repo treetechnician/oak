@@ -17,7 +17,7 @@ import socket
 import subprocess
 import sys
 
-VERSION = "G0.3.0"
+VERSION = "G0.4.0"
 SOCKET = os.environ.get("GOV_SOCKET", "/run/governance/gov.sock")
 POLL_MS = 5000
 
@@ -71,13 +71,20 @@ def main():
     ttk.Label(frame, text="STARFLEET COMMAND", font=("TkDefaultFont", 13, "bold")).pack(anchor="w")
     header = tk.StringVar(value=f"Captain {user} - connecting...")
     ttk.Label(frame, textvariable=header).pack(anchor="w", pady=(0, 8))
+    stop_box = tk.Frame(frame, bg="black", padx=12, pady=10)       # black and white: shown only during an ALL STOP
+    stop_text = tk.StringVar()
+    tk.Label(stop_box, text="ALL STOP", fg="white", bg="black", font=("TkDefaultFont", 22, "bold")).pack(anchor="w")
+    tk.Label(stop_box, textvariable=stop_text, fg="white", bg="black", wraplength=450, justify="left").pack(anchor="w")
+    review = tk.StringVar(value="")
     waiting_box = ttk.LabelFrame(frame, text="New orders - acknowledge to receive", padding=8)
     waiting_box.pack(fill="x")
     force_box = ttk.LabelFrame(frame, text="Orders in force", padding=8)
     force_box.pack(fill="x", pady=(8, 0))
     note = tk.StringVar()
     ttk.Label(frame, textvariable=note, wraplength=470, justify="left").pack(anchor="w", pady=(8, 0))
+    ttk.Label(frame, textvariable=review, foreground="#444").pack(anchor="w", pady=(6, 0))
     seen = set()
+    stopped = {"id": None}
     first = {"poll": True}
 
     def acknowledge(oid, text):
@@ -129,6 +136,22 @@ def main():
         waiting = [o for o in orders if o["state"] == "approved"]
         in_force = [o for o in orders if o["state"] == "acknowledged"]
         header.set(f"Captain {user} - {r.get('module', 'Star Trek Command')}, {lab}")
+        st = r.get("stop") or {}
+        if st.get("active"):
+            stop_text.set(f"Starfleet Command has stopped the ship: order {st.get('order_id')} was broken "
+                          f"(decision {st.get('decision')}).\n{st.get('order_text', '')}\n\nThe game is frozen until "
+                          f"Quality releases it. Loop reaction time: {st.get('reaction_s', '?')} s.")
+            if not stop_box.winfo_ismapped():
+                stop_box.pack(fill="x", pady=(0, 8), before=waiting_box)
+            if stopped["id"] != st.get("since"):
+                stopped["id"] = st.get("since")
+                notify(f"ALL STOP. Order {st.get('order_id')} broken. The game is frozen until Quality releases it.")
+                root.deiconify(); root.lift(); root.bell()
+        elif stop_box.winfo_ismapped():
+            stop_box.pack_forget()
+        rv = r.get("review") or {}
+        review.set(f"AI review reached {rv['reached'][11:19]} UTC, {rv.get('lag_s', '?')} s behind (checked {rv.get('at', '')})"
+                   if rv.get("reached") else "AI review: nothing reviewed yet in this session")
         fill(waiting_box, waiting, True)
         fill(force_box, in_force, False)
         new = [o for o in waiting if o["id"] not in seen]

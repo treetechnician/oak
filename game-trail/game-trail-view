@@ -1,22 +1,37 @@
 #!/usr/bin/env python3
-"""game-trail-view - Game Input Trail 0.2.0 viewer.
+"""game-trail-view - Game Input Trail 0.3.0 viewer.
 
 Shows the archived game sessions recorded by game-trail-recorder: every session with its length, decisions,
 input and saves; the game's own events (decisions, dialogue choices, crew reports, away missions, outcomes);
 input activity bursts; save files created, overwritten or deleted, with fingerprints; the input devices seen;
 and the input devices connected right now. Read-only. Filtered views can be exported as CSV or text.
-Reads sessions from 0.1.0 (one row per press) and 0.2.0 (activity bursts) alike.
+Reads sessions from 0.1.0 (one row per press) and 0.2.0 (activity bursts) alike; 0.3.0 rows carry event IDs.
+
+Command line (0.3.0), no window:
+  game-trail-view --verify                                  check the event IDs and hash chain across all sessions
+  game-trail-view --export --since "2026-12-07 19:40" [--until "..."] [--decisions] [--out FILE]
+      export a time window (local time) as CSV with event IDs, including the session still being recorded
+      (that needs sudo); --decisions keeps only decisions and outcomes (the review's input)
 """
 import collections
 import csv
 import datetime as dt
+import glob
+import hashlib
 import os
 import re
 import subprocess
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+import sys
+try:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+except ImportError:            # the command line works without Tk
+    tk = None
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
+CHAINED = ["time_utc", "elapsed_s", "event", "device", "detail", "event_id", "prev_hash"]
+REVIEW_EVENTS = {"game decision", "game dialogue choice", "game crew report choice", "game away mission", "game combat",
+                 "game research", "game building"}
 CONF = "/etc/game-trail.conf"
 MOUSE = {"BTN_LEFT", "BTN_RIGHT", "BTN_MIDDLE", "BTN_SIDE", "BTN_EXTRA", "BTN_FORWARD", "BTN_BACK"}
 DECISIONS = {"game decision", "game dialogue choice", "game crew report choice"}
@@ -119,6 +134,111 @@ def read_session(path):
     return rows
 
 
+def escape(value):
+    return str(value).replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def session_files(cfg):
+    arch = cfg["ARCHIVE_DIR"]
+    return sorted(glob.glob(os.path.join(arch, "session_*.csv")) + glob.glob(os.path.join(arch, "open", "session_*.csv")))
+
+
+def chained_rows(cfg):
+    """Every row that carries an event ID, from every readable session, in event ID order; plus unreadable files."""
+    rows, unreadable = [], []
+    for path in session_files(cfg):
+        try:
+            with open(path, newline="") as fh:
+                for r in csv.DictReader(fh):
+                    if r.get("event_id"):
+                        r["_file"] = os.path.basename(path)
+                        rows.append(r)
+        except OSError:
+            unreadable.append(os.path.basename(path))
+    rows.sort(key=lambda r: int(r["event_id"].rsplit("-", 1)[1]))
+    return rows, unreadable
+
+
+def verify(cfg):
+    rows, unreadable = chained_rows(cfg)
+    findings, prev, expect = [], None, 1
+    for r in rows:
+        eid = r["event_id"]
+        seq = int(eid.rsplit("-", 1)[1])
+        if seq != expect:
+            findings.append(f"{eid}: sequence gap or repeat (expected {expect})")
+        expect = seq + 1
+        text = "\t".join(escape(r.get(k, "")) for k in CHAINED)
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != r.get("hash"):
+            findings.append(f"{eid} ({r['_file']}): content does not match its fingerprint (edited after it was written)")
+        if prev is None:
+            genesis = r.get("detail", "").split("genesis text: ", 1)[-1].replace(" ", "\t", 2)
+            if hashlib.sha256(genesis.encode("utf-8")).hexdigest() != r.get("prev_hash"):
+                findings.append(f"{eid}: first event does not start from the recorded genesis text")
+        elif r.get("prev_hash") != prev:
+            findings.append(f"{eid}: chain broken (previous fingerprint does not match)")
+        prev = r.get("hash")
+    return rows, unreadable, findings
+
+
+def parse_local(text):
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return dt.datetime.strptime(text, fmt).astimezone()
+        except ValueError:
+            pass
+    raise SystemExit(f"Time '{text}' should look like 2026-12-07 19:40 (local time).")
+
+
+def export_window(cfg, since, until, decisions, out):
+    start, end = parse_local(since), parse_local(until) if until else None
+    picked, unreadable = [], []
+    for path in session_files(cfg):
+        try:
+            with open(path, newline="") as fh:
+                for r in csv.DictReader(fh):
+                    t = local(r["time_utc"])
+                    if t >= start and (end is None or t <= end) and (not decisions or r["event"] in REVIEW_EVENTS):
+                        r["_file"] = os.path.basename(path)
+                        picked.append(r)
+        except OSError:
+            unreadable.append(os.path.basename(path))
+    picked.sort(key=lambda r: r["time_utc"])
+    fh = open(out, "w", newline="") if out else sys.stdout
+    header = [f"Game Input Trail {VERSION} export - {cfg['GAME_NAME']}",
+              f"Exported {dt.datetime.now():%Y-%m-%d %H:%M:%S} by {os.environ.get('SUDO_USER') or os.environ.get('USER', 'unknown')} (command line)",
+              f"Host: {os.uname().nodename}",
+              f"Window: {start:%Y-%m-%d %H:%M:%S} to {f'{end:%Y-%m-%d %H:%M:%S}' if end else 'now'} local time",
+              f"Filters: {'decisions and outcomes only' if decisions else 'everything'}",
+              f"Session files: {', '.join(sorted({r['_file'] for r in picked})) or 'none'}",
+              f"Events: {len(picked)}" + (f"; NOT READ (permission): {', '.join(unreadable)}" if unreadable else "")]
+    for line in header:
+        fh.write(f"# {line}\n")
+    w = csv.writer(fh)
+    w.writerow(["time_utc", "elapsed_s", "event", "device", "detail", "event_id"])
+    w.writerows([r["time_utc"], r["elapsed_s"], r["event"], r["device"], r["detail"], r.get("event_id", "")] for r in picked)
+    if out:
+        fh.close()
+        print(f"{len(picked)} events written to {out}" + (f"; {len(unreadable)} file(s) not readable without sudo" if unreadable else ""))
+    return 1 if unreadable else 0
+
+
+def cli(argv):
+    cfg = load_conf()
+    if "--verify" in argv:
+        rows, unreadable, findings = verify(cfg)
+        print(f"{len(rows)} events with IDs checked: " + ("sequence and hash chain intact" if not findings else f"{len(findings)} finding(s)"))
+        for f in findings:
+            print("  " + f)
+        if unreadable:
+            print(f"  not read (permission; try sudo): {', '.join(unreadable)}")
+        return 1 if findings or unreadable else 0
+    opt = lambda name: argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else None
+    if not opt("--since"):
+        raise SystemExit('Give the window start: --since "2026-12-07 19:40"')
+    return export_window(cfg, opt("--since"), opt("--until"), "--decisions" in argv, opt("--out"))
+
+
 def count(pattern, text):
     m = re.search(pattern, text)
     return int(m.group(1)) if m else 0
@@ -144,7 +264,7 @@ def stats(rows):
             "devices": [r for r in rows if r["event"].startswith("device")]}
 
 
-class Viewer(tk.Tk):
+class Viewer(tk.Tk if tk else object):
     def __init__(self):
         super().__init__(className="GameInputTrail")
         self.cfg = load_conf()
@@ -303,8 +423,8 @@ class Viewer(tk.Tk):
                 for line in header:
                     fh.write(f"# {line}\n")         # plain lines starting with '#', never quoted, so readers can skip them
                 out = csv.writer(fh)
-                out.writerow(["time_utc", "elapsed_s", "event", "device", "detail"])
-                out.writerows([r["time_utc"], r["elapsed_s"], r["event"], r["device"], r["detail"]] for r in self.shown)
+                out.writerow(["time_utc", "elapsed_s", "event", "device", "detail", "event_id"])
+                out.writerows([r["time_utc"], r["elapsed_s"], r["event"], r["device"], r["detail"], r.get("event_id") or ""] for r in self.shown)
             else:
                 fh.write("\n".join(header) + "\n\n")
                 for r in self.shown:
@@ -313,4 +433,6 @@ class Viewer(tk.Tk):
 
 
 if __name__ == "__main__":
+    if "--verify" in sys.argv or "--export" in sys.argv:
+        sys.exit(cli(sys.argv))
     Viewer().mainloop()

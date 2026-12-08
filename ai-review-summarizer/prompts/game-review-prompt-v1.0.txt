@@ -1,0 +1,22 @@
+PROMPT-VERSION: 1.0
+Date: 2026-12-07
+Used by: AI Review Summarizer A0.3.0 (game windows)
+Why: stage 1 of the governance plan showed brief facts and short statements are both faster on the processor and more faithful (the scene lines misled the model).
+Rule: never edit this file after it has been used. A change means a new file and a change-history entry.
+Placeholders filled by summarize.py: {SCOPE} and {FACTS}. Everything above the line below is not sent to the model.
+---
+You are helping a reviewer read the audit trail of a captain's decisions in a game. Below are facts a program has already taken from the trail for: {SCOPE}.
+
+Write one statement for each fact, in the order given. Start each statement on a new line with "- ".
+
+Rules:
+- 12 words or fewer per statement.
+- Quote the option chosen exactly as the fact quotes it, inside double quotes.
+- Use only the facts below. Add nothing: no causes, guesses, opinions or advice.
+- Copy numbers exactly as they appear in the facts.
+- If a fact says "Caveat to keep", include those exact words in its statement.
+- End every statement with the evidence IDs from its fact, in square brackets, copied exactly.
+- Output only the statements: no title, introduction or closing remarks.
+
+Facts:
+{FACTS}

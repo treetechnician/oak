@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gov-daemon - Governance core G0.3.0 (root service): the orders register for captain's orders.
+"""gov-daemon - Governance core G0.4.0 (root service): the orders register for captain's orders.
 
 Real-time change control for one lab system, with a register that follows the project's Event ID Standard 1.0
 (event IDs, gapless sequence, SHA-256 hash chain, anchors). In the Star Trek Command module an approved change is a
@@ -25,6 +25,11 @@ Access Control asks before every game start (launch_check): while an approved or
 start is held, and the hold is recorded. An order that arrives while the game is running and goes unacknowledged for
 ACK_FINDING_MIN minutes of play is a finding of its own (proposed severity Minor), recorded once.
 
+Review loop and ALL STOP (G0.4.0): gov-loop (root) feeds the AI review's output to the reconciler and sends its
+results here (root-only commands loop_orders and loop_record). An order may carry "stop on breach": when the
+reconciler finds such an order broken, the service freezes the game in place (SIGSTOP) and records an ALL STOP with
+the loop's reaction time. Only Quality may release it, with a signature; the game then resumes where it was.
+
   sudo gov-daemon --verify      check the hash chain, sequence and anchors, then exit
 """
 
@@ -46,7 +51,7 @@ import sys
 import threading
 import time
 
-VERSION = "G0.3.1"
+VERSION = "G0.4.0"
 CONF = "/etc/governance.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
@@ -55,7 +60,8 @@ HEADER = CORE + APP
 TYPES = ("Priority", "Limit", "Prohibition", "Required choice")
 RISKS = ("High", "Medium", "Low")
 RELAY = "/usr/local/bin/gov-relay"
-REMOTE_COMMANDS = {"orders", "verify", "trail", "request", "rescind", "approve", "reject"}
+REMOTE_COMMANDS = {"orders", "verify", "trail", "request", "rescind", "approve", "reject", "release"}
+ROOT_COMMANDS = {"loop_orders", "loop_record"}
 MEANINGS = {
     "request": "Requested: captain's order {id}",
     "rescind": "Requested: rescission of captain's order {target}",
@@ -384,9 +390,10 @@ def check_clauses(kind, c):
     if kind == "Prohibition":
         if s("rule") == "no combat unless ambushed":
             return {"rule": "no combat unless ambushed"}, "No combat unless ambushed."
-        if s("event") and s("option"):
-            return {"event": s("event"), "option": s("option")}, f'Never choose "{s("option")}" at "{s("event")}".'
-        raise ValueError('A prohibition is either "no combat unless ambushed" or an option never to choose at an event.')
+        if s("option"):
+            where = f' at "{s("event")}"' if s("event") else ""
+            return {"event": s("event"), "option": s("option")}, f'Never choose "{s("option")}"{where}.'
+        raise ValueError('A prohibition is either "no combat unless ambushed" or an option never to choose (at an event, or anywhere).')
     if kind == "Required choice":
         if s("event") and s("option"):
             return {"event": s("event"), "option": s("option")}, f'At "{s("event")}", choose "{s("option")}".'
@@ -475,7 +482,7 @@ class Service:
 
     def summary(self, o):
         keys = ("id", "type", "lab_system", "risk", "text", "until", "state", "requested_by", "decided_by",
-                "acknowledged_by", "acknowledged_at", "target", "reason")
+                "acknowledged_by", "acknowledged_at", "target", "reason", "stop_on_breach")
         return {k: o.get(k, "") for k in keys}
 
     # -- requests
@@ -485,6 +492,10 @@ class Service:
                  else f"; connected as {caller}, {origin}")
         cmd = req.get("cmd")
         self.expire()
+        if cmd in ROOT_COMMANDS:
+            if uid != 0 or origin != "local":
+                return {"result": "denied", "message": "Only the review loop (root, on this PC) may do that."}
+            return self.loop_orders() if cmd == "loop_orders" else self.loop_record(req)
         remote = origin != "local"
         if remote and cmd not in REMOTE_COMMANDS:
             why = ("the captain acknowledges at the game, not over SSH" if cmd == "acknowledge"
@@ -498,7 +509,9 @@ class Service:
                                             ("Captain", "CAPTAINS_GROUP"), ("System Administrator", "ADMINS_GROUP"))
                      if caller in members(self.cfg[key])]
             return {"result": "ok", "module": self.cfg["MODULE_NAME"], "labs": self.labs(), "roles": roles,
-                    "orders": [self.summary(o) for o in self.st["orders"].values()]}
+                    "orders": [self.summary(o) for o in self.st["orders"].values()],
+                    "stop": {k: v for k, v in self.st.get("stop", {}).items() if k != "pids"},
+                    "review": self.st.get("review", {})}
         if cmd == "verify":
             ok, findings, n = verify(self.cfg)
             return {"result": "ok", "intact": ok, "findings": findings, "count": n}
@@ -524,6 +537,8 @@ class Service:
             return self.decide(cmd, signer, password, reason, str(req.get("order_id", "")).strip(), where)
         if cmd == "acknowledge":
             return self.acknowledge(signer, password, str(req.get("order_id", "")).strip(), where)
+        if cmd == "release":
+            return self.release(signer, password, reason, where)
         return {"result": "error", "message": "Unknown command."}
 
     def request(self, cmd, signer, password, reason, req, where):
@@ -532,6 +547,7 @@ class Service:
         target, o = "", None
         if cmd == "request":
             kind, lab, risk = req.get("type", ""), req.get("lab_system", ""), req.get("risk", "")
+            stop = bool(req.get("stop_on_breach"))
             until = str(req.get("until", "")).strip()
             if lab not in self.labs():
                 return {"result": "error", "message": f"Unknown lab system. Choose one of: {', '.join(self.labs())}."}
@@ -554,7 +570,7 @@ class Service:
                 return {"result": "error", "message": f"{target} is not an order in force."}
             if any(x.get("target") == target and x["state"] == "requested" for x in self.st["orders"].values()):
                 return {"result": "error", "message": f"A rescission of {target} is already waiting for Quality."}
-            kind, lab, risk, until, clauses = "Rescission", o["lab_system"], o["risk"], "", {}
+            kind, lab, risk, until, clauses, stop = "Rescission", o["lab_system"], o["risk"], "", {}, False
             text = f"Rescind {target}: {o['text']}"
         why = self.role_problem(signer, "owner")
         if why:
@@ -562,8 +578,11 @@ class Service:
         res, info = self.password_ok(signer, password, "signature", where)
         if res != "ok":
             return {"result": res, "left": info if res == "wrong" else 0}
+        if stop:
+            text += " Breach: ALL STOP."
         oid = self.new_id()
         order = {"id": oid, "type": kind, "lab_system": lab, "risk": risk, "clauses": clauses, "text": text,
+                 "stop_on_breach": stop,
                  "until": until, "reason": reason, "state": "requested", "requested_by": signer,
                  "requested_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "target": target}
         self.st["orders"][oid] = order
@@ -627,6 +646,95 @@ class Service:
                      signer_name=full_name(signer), meaning=MEANINGS["acknowledge"].format(id=oid),
                      detail="the order applies from this moment; signed as captain" + where)
         return {"result": "ok", "order_id": oid, "event_id": row["event_id"], "signed": self.manifest(row)}
+
+    # -- the review loop (root only)
+    def loop_orders(self):
+        orders = [dict(o) for o in self.st["orders"].values() if o.get("type") != "Rescission"]
+        return {"result": "ok", "orders": orders, "stop": {k: v for k, v in self.st.get("stop", {}).items() if k != "pids"}}
+
+    def loop_record(self, req):
+        """Write what the review loop found; on an ALL STOP breach, freeze the game. Returns the event IDs written."""
+        written = []
+        for rec in req.get("records", []):
+            kind = rec.get("kind")
+            if kind == "review":
+                self.st["review"] = {"reached": rec.get("reached", ""), "lag_s": rec.get("lag_s", ""),
+                                     "at": dt.datetime.now().strftime("%H:%M:%S")}
+                row = self.W("system", "review used" if rec.get("ok") else "review not usable", rec.get("window", ""),
+                             "success" if rec.get("ok") else "warning", detail=rec.get("detail", ""))
+            elif kind == "verdict":
+                o = self.st["orders"].get(rec.get("order_id"), {})
+                row = self.W("system", rec.get("action", "order broken"), rec.get("decision", ""),
+                             rec.get("result", "warning"), source_ref=rec.get("decision", ""), order_id=o.get("id", ""),
+                             order_type=o.get("type", ""), lab_system=o.get("lab_system", ""), risk=o.get("risk", ""),
+                             order_text=o.get("text", ""), detail=rec.get("detail", ""))
+            elif kind == "stop":
+                if self.st.get("stop", {}).get("active"):
+                    continue
+                pids = self.game_pids()
+                frozen = []
+                for pid in pids:
+                    try:
+                        os.kill(pid, signal.SIGSTOP)
+                        frozen.append(pid)
+                    except OSError:
+                        pass
+                o = self.st["orders"].get(rec.get("order_id"), {})
+                self.st["stop"] = {"active": True, "order_id": o.get("id", ""), "order_text": o.get("text", ""),
+                                   "decision": rec.get("decision", ""), "since": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                   "reaction_s": rec.get("reaction_s", ""), "pids": frozen}
+                row = self.W("system", "ALL STOP", rec.get("decision", ""), "stopped", source_ref=rec.get("decision", ""),
+                             order_id=o.get("id", ""), order_type=o.get("type", ""), lab_system=o.get("lab_system", ""),
+                             risk=o.get("risk", ""), order_text=o.get("text", ""),
+                             detail=f"{rec.get('detail', '')}; game frozen ({len(frozen)} process(es)); "
+                                    f"waits for Quality to release")
+            else:
+                continue
+            written.append(row["event_id"])
+        self.register.save_state()
+        return {"result": "ok", "written": written}
+
+    def release(self, signer, password, reason, where):
+        stop = self.st.get("stop", {})
+        if not stop.get("active"):
+            return {"result": "error", "message": "There is no ALL STOP to release."}
+        if not reason:
+            return {"result": "error", "message": "A reason is required."}
+        why = self.role_problem(signer, "quality")
+        if why:
+            return self.refuse(signer, "release", stop.get("order_id", ""), why.replace("approve or reject a request", "release an ALL STOP"), where)
+        res, info = self.password_ok(signer, password, "signature", where)
+        if res != "ok":
+            return {"result": res, "left": info if res == "wrong" else 0}
+        resumed = 0
+        for pid in set(stop.get("pids", [])) | set(self.game_pids()):
+            try:
+                os.kill(pid, signal.SIGCONT)
+                resumed += 1
+            except OSError:
+                pass
+        since = stop.get("since", "")
+        self.st["stop"] = {"active": False, "last_order": stop.get("order_id", ""), "released_by": signer}
+        row = self.W(signer, "ALL STOP released", stop.get("decision", ""), "success", order_id=stop.get("order_id", ""),
+                     order_text=stop.get("order_text", ""), reason=reason, signer=signer, signer_name=full_name(signer),
+                     meaning=f"Released: ALL STOP for {stop.get('order_id', '')}; the game may continue",
+                     detail=f"stopped since {since}; {resumed} process(es) resumed; signed as Quality" + where)
+        return {"result": "ok", "event_id": row["event_id"], "signed": self.manifest(row)}
+
+    def game_pids(self):
+        names = [n.strip() for n in self.cfg["GAME_EXE_MATCH"].split(",") if n.strip()]
+        found = []
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                    cmd = fh.read().decode(errors="replace")
+            except OSError:
+                continue
+            if any(n in cmd for n in names):
+                found.append(int(pid))
+        return found
 
     def waiting(self):
         """Approved orders the captain hasn't acknowledged yet."""

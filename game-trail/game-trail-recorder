@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""game-trail-recorder - Game Input Trail 0.2.0.
+"""game-trail-recorder - Game Input Trail 0.3.0.
 
 Records a session while one chosen game is running:
   * input as activity bursts (inputs grouped between pauses): clicks, scrolls and controller buttons by
@@ -15,6 +15,10 @@ Runs as root from game-trail.service and reads the input devices passively (it n
 touches the game). Each game session becomes one read-only CSV file in the archive, with a manifest
 line and a dated anchor copy of the manifest, like the audit trail project.
 
+Event IDs (0.3.0): every row carries an event ID under the project's Event ID Standard 1.0 (source POPOS1-GIT-01),
+numbered without gaps across sessions, with a SHA-256 hash chain (prev_hash, hash) so a changed, removed or reordered
+row is detected (game-trail-view --verify). The sequence and last fingerprint are kept in STATE_DIR.
+
 Pressing the pause key (Scroll Lock by default) pauses and resumes recording of keys and buttons.
 Settings: /etc/game-trail.conf
 """
@@ -24,6 +28,7 @@ import errno
 import glob
 import grp
 import hashlib
+import json
 import os
 import pwd
 import select
@@ -36,11 +41,12 @@ import collections
 import evdev
 from evdev import ecodes
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 CONF = "/etc/game-trail.conf"
 GRACE_S = 10        # the game must be gone this long before a session closes (Proton restarts processes)
 POLL_S = 2          # how often to look for the game, new devices and new saves
-HEADER = ["time_utc", "elapsed_s", "event", "device", "detail"]
+HEADER = ["time_utc", "elapsed_s", "event", "device", "detail", "event_id", "prev_hash", "hash"]
+CHAINED = ["time_utc", "elapsed_s", "event", "device", "detail", "event_id", "prev_hash"]   # what each hash covers
 SETTLE_S = 1.5      # a save file must be unchanged this long before it is fingerprinted (it may still be writing)
 SAVE_MATCH_S = 10   # a game "save" event up to this long before (or 5 s after) a file change explains it
 TYPING = {f"KEY_{c}" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"} | {
@@ -53,7 +59,8 @@ MOUSE = {"BTN_LEFT": "left", "BTN_RIGHT": "right", "BTN_MIDDLE": "middle", "BTN_
 def load_conf():
     cfg = {"GAME_NAME": "game", "GAME_MATCH": "", "SAVE_DIR": "", "ARCHIVE_DIR": "/var/log/game-trail",
            "ANCHOR_DIR": "", "OWNER_GROUP": "root", "PAUSE_KEY": "KEY_SCROLLLOCK", "GAME_EVENT_LOG": "",
-           "BURST_GAP_S": "2", "KEEP_SAVE_VERSIONS": "yes", "GAME_EXE": ""}
+           "BURST_GAP_S": "2", "KEEP_SAVE_VERSIONS": "yes", "GAME_EXE": "", "SOURCE": "POPOS1-GIT-01",
+           "STATE_DIR": "/var/lib/game-trail"}
     with open(CONF) as fh:
         for line in fh:
             line = line.strip()
@@ -198,9 +205,62 @@ class Burst:
         return " | ".join(parts)
 
 
+def escape(value):
+    return str(value).replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def chain_text(row):
+    """Event ID Standard 1.0, section 6: the row's fields in order, tab-joined."""
+    return "\t".join(escape(row.get(k, "")) for k in CHAINED)
+
+
+class Chain:
+    """Event IDs and the hash chain, continuous across sessions (Event ID Standard 1.0)."""
+
+    def __init__(self, cfg):
+        self.source = cfg.get("SOURCE") or "POPOS1-GIT-01"
+        os.makedirs(cfg["STATE_DIR"], mode=0o700, exist_ok=True)
+        self.path = os.path.join(cfg["STATE_DIR"], "chain.json")
+        try:
+            with open(self.path) as fh:
+                self.state = json.load(fh)
+        except (OSError, ValueError):
+            self.state = {"seq": 0, "last_hash": "", "genesis": ""}
+
+    def stamp(self, row):
+        """Give a row its event ID, previous fingerprint and fingerprint; returns any rows to write before it."""
+        before = []
+        if not self.state["seq"]:
+            now = dt.datetime.now(dt.timezone.utc)
+            genesis = f"GENESIS\t{self.source}\t{now:%Y-%m-%dT%H:%M:%S.}{now.microsecond // 1000:03d}Z"
+            self.state.update(genesis=genesis, last_hash=sha(genesis))
+            first = {"time_utc": row["time_utc"], "elapsed_s": row["elapsed_s"], "event": "event IDs started",
+                     "device": "", "detail": f"Game Input Trail {VERSION}; genesis text: {genesis.replace(chr(9), ' ')}"}
+            before.append(self._seal(first))
+        return before + [self._seal(row)]
+
+    def _seal(self, row):
+        self.state["seq"] += 1
+        row["event_id"] = f"{self.source}-{self.state['seq']:012d}"
+        row["prev_hash"] = self.state["last_hash"]
+        row["hash"] = sha(chain_text(row))
+        self.state["last_hash"] = row["hash"]
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(self.state, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, self.path)
+        return row
+
+
 class Session:
-    def __init__(self, cfg, pid):
-        self.cfg, self.start = cfg, time.time()
+    def __init__(self, cfg, pid, chain):
+        self.cfg, self.start, self.chain = cfg, time.time(), chain
         open_dir = os.path.join(cfg["ARCHIVE_DIR"], "open")
         os.makedirs(open_dir, mode=0o700, exist_ok=True)
         self.path = os.path.join(open_dir, f"session_{utc(self.start):%Y%m%dT%H%M%SZ}.csv")
@@ -222,7 +282,10 @@ class Session:
         self.baseline_saves()
 
     def write(self, ts, event, device, detail):
-        self.out.writerow([iso(ts), f"{ts - self.start:.3f}", event, device, detail])
+        row = {"time_utc": iso(ts), "elapsed_s": f"{ts - self.start:.3f}", "event": event, "device": device,
+               "detail": detail}
+        for r in self.chain.stamp(row):
+            self.out.writerow([r[k] for k in HEADER])
         self.fh.flush()
         self.count += 1
         self.first = ts if self.first is None else min(self.first, ts)
@@ -466,7 +529,7 @@ def archive(cfg, path, first, last, count):
         os.chmod(anchor, 0o444)
 
 
-def recover(cfg):
+def recover(cfg, chain):
     """Close and archive any session left open by a crash, power cut or restart."""
     open_dir = os.path.join(cfg["ARCHIVE_DIR"], "open")
     if not os.path.isdir(open_dir):
@@ -481,9 +544,11 @@ def recover(cfg):
             times = []
         now = time.time()
         start = min(times) if times else now
+        row = {"time_utc": iso(now), "elapsed_s": f"{now - start:.3f}", "event": "session end", "device": "",
+               "detail": "closed on recovery after the recorder stopped unexpectedly"}
         with open(path, "a", newline="") as fh:
-            csv.writer(fh).writerow([iso(now), f"{now - start:.3f}", "session end", "",
-                                     "closed on recovery after the recorder stopped unexpectedly"])
+            for r in chain.stamp(row):
+                csv.writer(fh).writerow([r[k] for k in HEADER])
         archive(cfg, path, start, now, len(times) + 1)
 
 
@@ -493,7 +558,8 @@ def main():
     os.makedirs(cfg["ARCHIVE_DIR"], exist_ok=True)
     os.chown(cfg["ARCHIVE_DIR"], 0, gid)
     os.chmod(cfg["ARCHIVE_DIR"], 0o750)
-    recover(cfg)
+    chain = Chain(cfg)
+    recover(cfg, chain)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(0)))
     session, missing_since, next_poll = None, None, 0.0
     try:
@@ -503,7 +569,7 @@ def main():
                 next_poll = now + POLL_S
                 pid = find_game(cfg["GAME_MATCH"], cfg.get("GAME_EXE", ""))
                 if pid and session is None:
-                    session = Session(cfg, pid)
+                    session = Session(cfg, pid, chain)
                 elif session and pid is None:
                     missing_since = missing_since or now
                     if now - missing_since >= GRACE_S:

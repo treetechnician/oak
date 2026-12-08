@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 
-$Version  = "G0.3.1"
+$Version  = "G0.4.0"
 $AppDir   = Join-Path $env:APPDATA "GovernanceConsole"
 $SshLog   = Join-Path $AppDir "ssh.log"
 $Settings = Get-Content (Join-Path $AppDir "settings.json") -Raw | ConvertFrom-Json
@@ -130,7 +130,8 @@ function Show-Start {
     $isOwner = $script:roles -contains "Data Owner"; $isQuality = $script:roles -contains "Quality"
     foreach ($b in $ownerButtons) { $b.Enabled = $isOwner }
     foreach ($b in $qualityButtons) { $b.Enabled = $isQuality }
-    $roleText = if ($script:roles.Count) { $script:roles -join " and " } else { "no governance role" }
+    $script:roleText = if ($script:roles.Count) { $script:roles -join " and " } else { "no governance role" }
+    $roleText = $script:roleText
     $status.Text = "$($script:module): captain's orders for $($script:lab). Working as $($script:account) ($roleText)."
     Refresh-All
     return $true
@@ -164,7 +165,8 @@ $pick = {
 $ownerButtons = @((New-Button "Request an order..." { Show-Request }),
                   (New-Button "Request rescission..." { $id = & $pick; if ($id) { Show-Sign "rescind" $id } }))
 $qualityButtons = @((New-Button "Approve..." { $id = & $pick; if ($id) { Show-Sign "approve" $id } }),
-                    (New-Button "Reject..." { $id = & $pick; if ($id) { Show-Sign "reject" $id } }))
+                    (New-Button "Reject..." { $id = & $pick; if ($id) { Show-Sign "reject" $id } }),
+                    (New-Button "Release ALL STOP..." { Show-Sign "release" "" }))
 # Buttons for the other role are greyed out; the service still checks every role itself.
 $ob.Controls.AddRange(@($lblOwner) + $ownerButtons + @($lblQual) + $qualityButtons)
 $tabOrders.Controls.AddRange(@($orders, $ob))
@@ -185,6 +187,8 @@ $form.Controls.AddRange(@($tabs, $top))
 function Refresh-All {
     if (-not $script:account) { return }
     $r = Call @{ cmd = "orders" }; if (-not $r) { return }
+    $stopNow = if ($r.stop -and $r.stop.active) { "   ALL STOP since $($r.stop.since): $($r.stop.order_id) broken by $($r.stop.decision); waits for Quality." } else { "" }
+    $status.Text = "$($script:module): captain's orders for $($script:lab). Working as $($script:account) ($($script:roleText))." + $stopNow
     $orders.BeginUpdate(); $orders.Items.Clear()
     foreach ($o in (@($r.orders) | Sort-Object id -Descending)) {
         if (-not $o) { continue }
@@ -214,7 +218,8 @@ function Verify-Register {
 # ---------------------------------------------------------------- signing
 function Show-Sign($action, $id) {
     $meaning = @{ approve = "Approved: captain's order $id (or the rescission it requests)"; reject = "Rejected: request $id";
-                  rescind = "Requested: rescission of captain's order $id" }[$action]
+                  rescind = "Requested: rescission of captain's order $id";
+                  release = "Released: the ALL STOP; the game may continue" }[$action]
     $role = if ($action -eq "rescind") { "Data Owner" } else { "Quality (Starfleet Command)" }
     $d = New-Dialog "Electronic signature - $role" 640 300
     Add-Label $d "Signer: $($script:account)`nDate and time: recorded by the PC when you sign`nMeaning: $meaning" 14 12 600 60 | Out-Null
@@ -254,12 +259,14 @@ function Show-Request {
             "Prohibition" {
                 $lA.Text = "Prohibition"; $cA.Items.Clear(); [void]$cA.Items.AddRange([object[]]@("No combat unless ambushed", "Never choose an option at an event"))
                 $cA.SelectedIndex = 0; $cA.Visible = $true
-                $lB.Text = "Event (if an option)"; $tB.Visible = $true; $lC.Text = "Option never to choose"; $tC.Visible = $true }
+                $lB.Text = "Event or window (empty: anywhere)"; $tB.Visible = $true; $lC.Text = "Option never to choose"; $tC.Visible = $true }
             "Required choice" { $lB.Text = "Event (as recorded)"; $tB.Visible = $true; $lC.Text = "Option to choose"; $tC.Visible = $true }
         }
     }
     $type.Add_SelectedIndexChanged($layout)
     & $layout
+    $stopBox = New-Object Windows.Forms.CheckBox; $stopBox.Text = "ALL STOP on a breach (freeze the game until Quality releases it)"
+    $stopBox.AutoSize = $true; $stopBox.Location = New-Object Drawing.Point(200, 190); $d.Controls.Add($stopBox)
     Add-Label $d "Risk class" 14 214 | Out-Null
     $risk = Add-Choice $d 200 211 140 @("High", "Medium", "Low")
     Add-Label $d "(sets the starting severity of a break)" 350 214 | Out-Null
@@ -286,7 +293,8 @@ function Show-Request {
             "Required choice" { $c = @{ event = $tB.Text.Trim(); option = $tC.Text.Trim() } }
         }
         $r = Call @{ cmd = "request"; lab_system = $script:lab; type = $kind; clauses = $c; risk = [string]$risk.SelectedItem;
-                     until = $until.Text.Trim(); reason = $reason.Text; signer = $script:account; password = $p.Text }
+                     until = $until.Text.Trim(); reason = $reason.Text; signer = $script:account; password = $p.Text;
+                     stop_on_breach = [bool]$stopBox.Checked }
         $p.Text = ""
         if (-not $r) { $d.Close(); return }
         if (Outcome $r $note) { $d.Close(); Say "Requested as $($r.order_id), recorded as $($r.event_id).`n`n$($r.signed)`n`nIt now waits for Quality." "Signed"; Refresh-All }

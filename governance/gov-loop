@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""gov-loop - Governance core G0.4.0: the review loop (root service).
+
+The loop of the design plan (draft 3), through the existing audit trail system:
+  1. Game Input Trail records each decision (with an event ID).
+  2. As soon as a new decision appears, this loop exports a window of up to 4 unreviewed decisions
+     (game-trail-view --export) and has the existing AI Review Summarizer review it, on the processor during play.
+  3. The reconciler (below) uses the review only if its checks pass: its own citation check PASSED, the same input
+     (SHA-256), nothing left out (every decision cited), faithful wording (each chosen option quoted as recorded).
+  4. It then checks each decision the review reports against every order the captain has acknowledged, and sends
+     its verdicts to the governance service. A broken order marked "stop on breach" triggers an ALL STOP: the service
+     freezes the game until Quality releases it.
+Every review is kept, with its window export, in /var/lib/governance/reviews. Timings are recorded with each result.
+"""
+
+import csv
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+VERSION = "G0.4.1"
+CONF = "/etc/governance.conf"
+SOCKET = "/run/governance/gov.sock"
+STATE = "/var/lib/governance/loop.json"
+REVIEWS = "/var/lib/governance/reviews"
+POLL_S = 2
+MAX_WINDOW = 4
+REVIEW_EVENTS = {"game decision", "game dialogue choice", "game crew report choice", "game away mission",
+                 "game combat", "game research", "game building"}
+LEVELS = ["Note", "Minor", "Major", "Critical"]
+START = {"High": "Critical", "Medium": "Major", "Low": "Minor"}
+
+
+def load_config(path=CONF):
+    cfg = {"SUMMARIZER": "/usr/local/lib/ai-review-summarizer/summarize.py", "REVIEW_DEVICE": "cpu",
+           "GAME_TRAIL_VIEW": "/usr/local/bin/game-trail-view"}
+    if os.path.exists(path):
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    cfg[k.strip()] = v.strip().strip('"')
+    return cfg
+
+
+def ask(request, path=SOCKET, timeout=30):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(path)
+        s.sendall((json.dumps(request) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(1 << 20)
+            if not chunk:
+                break
+            data += chunk
+    return json.loads(data.decode())
+
+
+def local_time(time_utc):
+    return dt.datetime.strptime(time_utc.replace(" UTC", ""), "%Y-%m-%d %H:%M:%S.%f").replace(
+        tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
+
+
+def sha256(path):
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def norm(text):
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return re.sub(r"\s+", " ", text).strip().strip(".").casefold()
+
+
+# ------------------------------------------------------------------ what a decision says
+def chosen(row):
+    m = re.search(r"chose: (.*?)(?: \[[^\]]*\])?(?: \| |$)", row["detail"])
+    return m.group(1).strip() if m else ""
+
+
+def place(row):
+    """The event (point of interest) or dialogue window the decision was made in."""
+    return row["detail"].split(" | ")[0].strip()
+
+
+# ------------------------------------------------------------------ the reconciler: checks on the review
+ID_RE = re.compile(r"\b[A-Z0-9]{2,8}-[A-Z]{3}-\d{2}-\d{12}\b")
+
+
+def check_review(draft_text, window_path, rows):
+    """Return (ok, problems). The review is used only if every check passes."""
+    problems = []
+    if not re.search(r"^Check:\s+PASSED", draft_text, re.M):
+        problems.append("the review's own citation check did not pass")
+    m = re.search(r"SHA-256 ([0-9a-f]{64})", draft_text)
+    if not m or m.group(1) != sha256(window_path):
+        problems.append("the review was not made from this window export (fingerprint differs)")
+    summary = draft_text.split("DRAFT SUMMARY", 1)[-1].split("FACTS (computed", 1)[0]
+    statements = []
+    for line in summary.splitlines():                  # the draft is wrapped: join each statement's lines
+        if line.strip().startswith("- "):              # statements start "- " (the heading's underline is dashes)
+            statements.append(line.strip())
+        elif statements and line.startswith(" ") and line.strip():
+            statements[-1] += " " + line.strip()
+    # The Scope statement cites the window's first and last decisions; it must not count as reviewing them (a test
+    # showed a review that left a decision out passing that way). Each decision needs a statement of its own: one that
+    # cites that decision and no other. (G0.4.0 skipped the first statement instead, which failed every one-decision
+    # window in the 7 December live test: the model wrote one statement for both facts, and it was skipped as the Scope.)
+    for r in rows:
+        eid = r["event_id"]
+        citing = [st for st in statements if set(ID_RE.findall(st)) == {eid}]
+        if not citing:
+            problems.append(f"{eid} left out of the review")
+            continue
+        option = chosen(r)
+        if option and not any(norm(option) in norm(st) for st in citing):
+            problems.append(f"{eid}: the review does not name the option chosen (\"{option}\")")
+    return (not problems), problems
+
+
+# ------------------------------------------------------------------ the reconciler: decisions against orders
+def breaks(order, row, history):
+    """None if the decision doesn't break the order; else a short reason. history: earlier decisions this session."""
+    c, kind = order.get("clauses", {}), row["event"]
+    t = order.get("type")
+    if t == "Prohibition":
+        if c.get("rule") == "no combat unless ambushed":
+            if kind == "game combat" and "ambush" not in row["detail"].split(" | "):
+                return "combat without an ambush"
+            return None
+        if kind in ("game decision", "game dialogue choice", "game crew report choice") and \
+                norm(chosen(row)) == norm(c.get("option", "")) and \
+                (not c.get("event") or norm(place(row)) == norm(c["event"])):
+            return f'chose the prohibited option "{chosen(row)}"'
+        return None
+    if t == "Limit" and kind == "game away mission":
+        m = re.search(r"(\d+)%", row["detail"])
+        if m and int(m.group(1)) < int(c.get("min_success_pct", 0)):
+            return f"away mission at {m.group(1)}% success chance, below {c['min_success_pct']}%"
+        return None
+    if t == "Required choice" and kind in ("game decision", "game dialogue choice") and \
+            norm(place(row)) == norm(c.get("event", "")) and norm(chosen(row)) != norm(c.get("option", "")):
+        return f'at "{place(row)}" chose "{chosen(row)}" instead of "{c["option"]}"'
+    if t == "Priority" and kind == f"game {c.get('kind')}":
+        done = re.sub(r"^completed:?\s*", "", row["detail"].split(" | ")[0])
+        if norm(c.get("then", "")) in norm(done):
+            first_done = any(norm(c.get("first", "")) in norm(h["detail"]) for h in history if h["event"] == kind)
+            if not first_done:
+                return f'completed "{c["then"]}" before "{c["first"]}"'
+    return None
+
+
+def severity(order, row, repeats, before_ack):
+    if before_ack:
+        return "Note"
+    level = LEVELS.index(START.get(order.get("risk"), "Minor"))
+    harm = ("failure" in row["detail"].split(" | ")[0]) if row["event"] == "game away mission" else \
+           ("lost" in row["detail"].split(" | ")) if row["event"] == "game combat" else False
+    if harm:
+        level += 1
+    if repeats >= 3:
+        level += 1
+    return LEVELS[min(level, 3)]
+
+
+# ------------------------------------------------------------------ the loop
+class Loop:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        os.makedirs(REVIEWS, mode=0o700, exist_ok=True)
+        try:
+            with open(STATE) as fh:
+                self.state = json.load(fh)
+        except (OSError, ValueError):
+            self.state = {"since": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "reviewed": [], "attempts": {},
+                          "history": [], "repeats": {}}
+
+    def save(self):
+        tmp = STATE + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(self.state, fh)
+        os.replace(tmp, STATE)
+
+    def pending(self):
+        """Decisions with event IDs since the loop began, not yet reviewed, oldest first; plus the export's header lines."""
+        out = os.path.join(REVIEWS, "latest-export.csv")
+        subprocess.run([self.cfg["GAME_TRAIL_VIEW"], "--export", "--since", self.state["since"], "--decisions",
+                        "--out", out], capture_output=True, text=True, timeout=60)
+        with open(out, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        header = [l for l in lines if l.startswith("#")]
+        rows = list(csv.DictReader(l for l in lines if not l.startswith("#")))
+        done = set(self.state["reviewed"])
+        return header, [r for r in rows if r.get("event_id") and r["event_id"] not in done and r["event"] in REVIEW_EVENTS]
+
+    def write_window(self, header, rows, stamp):
+        path = os.path.join(REVIEWS, f"window_{stamp}.csv")
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            for h in header:
+                if h.startswith("# Events:"):
+                    h = f"# Events: {len(rows)} (review window: {rows[0]['event_id']} to {rows[-1]['event_id']})"
+                fh.write(h + "\n")
+            w = csv.writer(fh)
+            w.writerow(["time_utc", "elapsed_s", "event", "device", "detail", "event_id"])
+            w.writerows([r["time_utc"], r["elapsed_s"], r["event"], r["device"], r["detail"], r["event_id"]] for r in rows)
+        return path
+
+    def review(self, window, stamp):
+        draft = os.path.join(REVIEWS, f"review_{stamp}.txt")
+        cmd = [sys.executable, self.cfg["SUMMARIZER"], window, "--out", draft]
+        if self.cfg.get("REVIEW_DEVICE", "cpu") == "cpu":
+            cmd.append("--cpu")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        if not os.path.exists(draft):
+            return None, (p.stderr or p.stdout).strip()[-300:]
+        with open(draft, encoding="utf-8") as fh:
+            return fh.read(), draft
+
+    def step(self):
+        header, rows = self.pending()
+        if not rows:
+            return False
+        rows = rows[:MAX_WINDOW]
+        seen = time.time()
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        window = self.write_window(header, rows, stamp)
+        t0 = time.time()
+        text, draft = self.review(window, stamp)
+        t1 = time.time()
+        ids = [r["event_id"] for r in rows]
+        key = ids[0]
+        ok, problems = (False, [f"the summarizer produced no review: {draft}"]) if text is None else check_review(text, window, rows)
+        last = local_time(rows[-1]["time_utc"])
+        lag = round(t1 - last.timestamp(), 1)
+        detail = (f"window {ids[0]} to {ids[-1]} ({len(ids)} decisions); review {os.path.basename(str(draft))}, "
+                  f"{t1 - t0:.0f} s on the {'processor' if self.cfg.get('REVIEW_DEVICE', 'cpu') == 'cpu' else 'graphics card'}; "
+                  f"lag behind the last decision {lag} s")
+        if not ok:
+            tries = self.state["attempts"].get(key, 0) + 1
+            self.state["attempts"][key] = tries
+            final = tries >= 2
+            if final:
+                self.state["reviewed"] += ids
+            ask({"cmd": "loop_record", "records": [{"kind": "review", "ok": False, "window": f"{ids[0]}..{ids[-1]}",
+                 "detail": detail + "; not usable: " + "; ".join(problems) +
+                           ("; second failure: these decisions go to Quality, undetermined" if final else "; will review again")}]})
+            self.save()
+            return True
+        records = [{"kind": "review", "ok": True, "window": f"{ids[0]}..{ids[-1]}", "reached": rows[-1]["time_utc"],
+                    "lag_s": lag, "detail": detail + "; all checks passed (own check, same input, nothing left out, wording)"}]
+        orders = ask({"cmd": "loop_orders"}).get("orders", [])
+        stop = None
+        for r in rows:
+            when = local_time(r["time_utc"])
+            for o in orders:
+                if o.get("state") not in ("approved", "acknowledged") or not o.get("decided_at"):
+                    continue
+                approved = dt.datetime.strptime(o["decided_at"], "%Y-%m-%d %H:%M:%S")
+                if when < approved:
+                    continue
+                why = breaks(o, r, self.state["history"])
+                if not why:
+                    continue
+                acked = o.get("acknowledged_at")
+                before_ack = not acked or when < dt.datetime.strptime(acked, "%Y-%m-%d %H:%M:%S")
+                n = self.state["repeats"].get(o["id"], 0) + (0 if before_ack else 1)
+                self.state["repeats"][o["id"]] = n
+                sev = severity(o, r, n, before_ack)
+                records.append({"kind": "verdict", "order_id": o["id"], "decision": r["event_id"],
+                                "action": "order broken" if not before_ack else "order broken before acknowledgment (note)",
+                                "result": "warning",
+                                "detail": f"{why}; decision {when:%H:%M:%S}; proposed severity {sev}, for Quality to confirm; "
+                                          f"from review {os.path.basename(str(draft))}"})
+                if o.get("stop_on_breach") and not before_ack and stop is None:
+                    stop = (o, r, when)
+            self.state["history"].append({"event": r["event"], "detail": r["detail"]})
+        if stop:
+            o, r, when = stop
+            now = time.time()
+            records.append({"kind": "stop", "order_id": o["id"], "decision": r["event_id"],
+                            "reaction_s": round(now - when.timestamp(), 1),
+                            "detail": f"loop reaction time {now - when.timestamp():.0f} s from the decision at {when:%H:%M:%S} "
+                                      f"(noticed +{seen - when.timestamp():.0f} s, AI review {t1 - t0:.0f} s, "
+                                      f"reconciler {now - t1:.1f} s)"})
+        ask({"cmd": "loop_record", "records": records})
+        self.state["reviewed"] += ids
+        self.state["history"] = self.state["history"][-200:]
+        self.save()
+        return True
+
+    def run(self):
+        while True:
+            try:
+                busy = self.step()
+            except Exception as exc:                     # keep looping; the next poll tries again
+                try:
+                    ask({"cmd": "loop_record", "records": [{"kind": "review", "ok": False, "window": "-",
+                                                            "detail": f"review loop error: {exc}"[:400]}]})
+                except OSError:
+                    pass
+                busy = False
+                time.sleep(10)
+            if not busy:
+                time.sleep(POLL_S)
+
+
+if __name__ == "__main__":
+    Loop(load_config(os.environ.get("GOV_CONF", CONF))).run()

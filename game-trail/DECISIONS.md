@@ -301,3 +301,24 @@ The two trails agree, written by separate programs. Earlier in the access trail:
 2. **Password length visible in the game trail.** The recorder starts its session when any process mentions the game, which includes the access gate, so the gate's password entry was recorded as an activity burst: "1 key (ENTER) | [n] typing keys" (count removed from this published copy). The characters are never recorded, but the length is. Fix for game trail 0.2.2: start the session only when the game's own program runs (as Game Access Control does), so nothing typed at the gate is recorded.
 
 **Fix for finding 2, game trail 0.2.2 (6 December 2026, about 11:55 ET):** the recorder takes a new setting, `GAME_EXE` (the game's own program name as Proton shows it). When set, a session starts only when that program runs, so the gate's password prompt happens before the session. Tested against simulated processes: a launcher mentioning the game no longer starts a session; the game's program does.
+
+## Build 0.3.0: event IDs for the governance review (7 December 2026, governance stage 5)
+
+From the governance design plan (draft 3): reviews and verdicts must cite the exact decision, and the review runs on short windows during play.
+
+- **Every row gets an event ID.** IDs follow the Event ID Standard 1.0 (source POPOS1-GIT-01, already registered as GIT). They are numbered without gaps across sessions, so the sequence lives in `/var/lib/game-trail/chain.json`, not in a session file.
+- **Every row is hash-chained.** Each row carries the previous row's fingerprint and its own (SHA-256 over the row's fields in order, as in the standard). The first row with an ID, "event IDs started", records the genesis text. Sessions from before 0.3.0 keep no IDs and are left as they were.
+- **Verification is on the command line.** `game-trail-view --verify` checks the sequence and the chain across every session. It needs sudo to read the session still being recorded.
+- **A time window can be exported on the command line.** `game-trail-view --export --since ... [--until ...] [--decisions] [--out FILE]` writes the same `#` header lines as the viewer's export, plus an `event_id` column. `--decisions` keeps decisions and outcomes only, which is the review's input.
+- **Dialogue options are logged as they're offered.** GameTrailLogger logs each option as it appears (`game dialogue offered`), not only with the choice. The mod still only listens.
+- **Tests:** `python3 test/test_ids.py` checks, without root:
+  - IDs across two sessions;
+  - the genesis;
+  - the chain intact;
+  - an edited decision detected;
+  - a removed row detected;
+  - the window export (decisions only, from the session still being recorded, with IDs);
+  - the sequence continuing after a restart.
+
+  10 of 10 passed.
+
