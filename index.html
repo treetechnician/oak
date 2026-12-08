@@ -159,6 +159,27 @@
   footer { max-width:1200px; margin:0 auto; padding:0 20px 30px; font-size:13px; color:var(--muted); }
   @media (max-width: 900px) { .grid { grid-template-columns:repeat(2, 1fr); } .w4 { grid-column:span 2; } h1 { font-size:34px; } }
   @media (max-width: 560px) { .grid { grid-template-columns:1fr; } .w2, .w4 { grid-column:span 1; } .h2 { grid-row:auto; } }
+  .rt-head { display:grid; grid-template-columns:1.5fr 1fr; gap:24px; align-items:end; }
+  .rt-num { border:2px solid var(--ink); border-radius:14px; padding:14px 18px; background:#fff; }
+  .rt-num .big { font-size:46px; } .rt-num b { display:block; font-size:15px; margin-top:4px; } .rt-num span { font-size:14px; color:var(--muted); }
+  .rt-bar { display:flex; height:30px; border:2px solid var(--ink); border-radius:8px; overflow:hidden; margin-top:8px; font-size:12px; font-weight:700; }
+  .rt-bar div { display:flex; align-items:center; justify-content:center; }
+  .rt-bar .q { width:30.3%; background:repeating-linear-gradient(45deg, #fff 0 4px, #111 4px 5px); } .rt-bar .q span { background:#fff; padding:0 4px; }
+  .rt-bar .ai { width:69.7%; background:var(--ink); color:#fff; }
+  .stages { display:grid; grid-template-columns:repeat(8, 1fr); gap:8px; }
+  .stages div { background:#fff; border:1.5px solid var(--ink); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:2px; }
+  .stages div.todo { border-style:dashed; border-color:#8a8a8a; }
+  .stages .sym { font-size:18px; line-height:1; } .stages b { font-size:13px; } .stages span { font-size:12px; color:var(--muted); }
+  .rt-flow { display:grid; grid-template-columns:repeat(6, 1fr); gap:10px; }
+  .rt-flow div { border-top:3px solid var(--ink); padding-top:6px; } .rt-flow div.hot { border-top-width:6px; }
+  .rt-flow code { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:14px; font-weight:700; }
+  .rt-flow b { display:block; font-size:14px; } .rt-flow span { font-size:13px; color:var(--muted); }
+  .rt-shots { display:grid; grid-template-columns:1fr 1.2fr; gap:14px; align-items:start; }
+  .rt-shots a { text-decoration:none; } .rt-shots img { width:100%; border-radius:10px; border:1px solid var(--line); display:block; background:#fff; }
+  .rt-shots .cap { font-size:14px; color:var(--muted); margin-top:6px; } .rt-shots .cap b { color:var(--ink); }
+  .rt-limits { border-left:4px solid var(--ink); padding:4px 0 4px 12px; font-size:15px; }
+  @media (max-width: 900px) { .rt-head, .rt-shots { grid-template-columns:1fr; } .stages { grid-template-columns:repeat(4, 1fr); } .rt-flow { grid-template-columns:repeat(3, 1fr); } }
+  @media (max-width: 560px) { .stages, .rt-flow { grid-template-columns:repeat(2, 1fr); } }
 </style>
 </head>
 <body>
@@ -172,7 +193,7 @@
       <p class="by">Philip Thompson</p>
       <p class="problem">The FDA's Part 11 calls for a secure, time-stamped audit trail on regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
       <p class="answer">I designed one in-house, built and tested it at home, then prototyped what comes next.</p>
-      <a class="nextfeat" href="governance/stage7-allstop.pdf"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: the first live ALL STOP</b><span class="ns">A captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds later, until Quality released it with a signature. Next target: under 60 seconds. Read the one-page report &rarr;</span></a>
+      <a class="nextfeat" href="#real-time"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: the first live ALL STOP</b><span class="ns">A captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds later, until Quality released it with a signature. Next target: under 60 seconds. See where it stands &darr;</span></a>
     </div>
     <div class="op-r">
       <p class="eyebrow">What comes next</p>
@@ -190,6 +211,58 @@
   </section>
 
 
+
+  <section class="tile w4 stage featured" id="real-time">
+    <span class="feat">NOW WORKING · 7 DECEMBER 2026</span>
+    <div class="rt-head">
+      <div>
+        <p class="eyebrow">Real-time change control · Governance Console and Starfleet Command panel</p>
+        <h2 class="lead">A captain's order was broken in play. The AI audit trail review caught it, and the game froze until Quality released it.</h2>
+        <p class="muted" style="margin-top:8px">A video game stands in for a lab system: approved changes become captain's orders, and the existing AI review, not a hard-coded rule, has to notice a breach. How fast that loop can be is the challenge.</p>
+      </div>
+      <div class="rt-num">
+        <div class="big">122 s</div>
+        <b>from the prohibited choice to ALL STOP</b>
+        <span>Target: under 60 s. Not met yet.</span>
+        <div class="rt-bar"><div class="q"><span>queue 37 s</span></div><div class="ai">AI review 85 s</div></div>
+        <span style="font-size:12px">Reconciler 0.0 s · model on the processor (the game needs the graphics card)</span>
+      </div>
+    </div>
+
+    <p class="eyebrow" style="margin-top:6px">Build stages · ■ done · ◧ working, not yet to target · □ next</p>
+    <div class="stages">
+      <div><span class="sym">■</span><b>1 Measure</b><span>Time and memory budget</span></div>
+      <div><span class="sym">■</span><b>2 Linux core</b><span>Orders register, signatures</span></div>
+      <div><span class="sym">■</span><b>3 Windows console</b><span>Requests and approvals over SSH</span></div>
+      <div><span class="sym">■</span><b>4 Panel</b><span>Orders beside the game, status lights</span></div>
+      <div><span class="sym">■</span><b>5 Game trail</b><span>Event IDs, window export</span></div>
+      <div><span class="sym">■</span><b>6 AI review</b><span>Short windows, cited</span></div>
+      <div><span class="sym">◧</span><b>7 Reconciler</b><span>Works live; too slow</span></div>
+      <div class="todo"><span class="sym">□</span><b>8 Real run</b><span>Every order type, full report</span></div>
+    </div>
+
+    <p class="eyebrow" style="margin-top:6px">The first live ALL STOP, from the register (order CC-2026-010)</p>
+    <div class="rt-flow">
+      <div><code>22:04:51</code><b>Approved</b><span>Data Owner requested, Quality signed</span></div>
+      <div><code>22:12:45</code><b>Acknowledged</b><span>The captain signed on the panel</span></div>
+      <div class="hot"><code>22:21:27</code><b>Prohibited choice</b><span>"Blindly beam a team onboard…"</span></div>
+      <div><code>22:23:29</code><b>Review passed</b><span>All four checks; breach matched</span></div>
+      <div class="hot"><code>22:23:29</code><b>ALL STOP</b><span>Game frozen, alert on the panel</span></div>
+      <div><code>22:27:36</code><b>Released</b><span>Quality's signature; game resumed</span></div>
+    </div>
+
+    <div class="rt-shots">
+      <a href="screenshots/real-time/24-panel-beside-game.png"><img src="screenshots/real-time/24-panel-beside-game.png" alt="The Starfleet Command panel beside the paused game, listing the captain's orders in force, with an acknowledgment dialog asking for the captain's password"><p class="cap"><b>The captain acknowledges an order beside the game</b> with a password; it applies from that moment. This order ("Abandon.") was later rescinded: the testing showed the trail can't see that choice.</p></a>
+      <a href="screenshots/real-time/25-console-quality-approves.png"><img src="screenshots/real-time/25-console-quality-approves.png" alt="The Windows Governance Console: Quality signs an approval over SSH, recorded with event ID POPOS1-GOV-01-000000000041; Data Owner buttons are greyed out for this account"><p class="cap"><b>Quality approves from Windows,</b> over SSH to the Linux PC. The signature is recorded with an event ID, and the Data Owner's buttons are greyed out for this account.</p></a>
+    </div>
+
+    <p class="rt-limits"><b>Found by testing, stated plainly:</b> every one-decision review failed at first (fixed the same evening); the game trail can't see some choices, so orders on them were rescinded and the panel now marks them NOT CHECKABLE; the 60-second target needs a faster review.</p>
+    <div class="buttons" style="padding-top:4px">
+      <a class="btn" href="governance/stage7-allstop.pdf">One-page report</a>
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/governance/DECISIONS.md">Decisions and findings</a>
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/governance/design-plan.md">Design plan</a>
+    </div>
+  </section>
 
   <section class="tile w4 stage">
     <p class="eyebrow">What it is</p>
