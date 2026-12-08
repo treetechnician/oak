@@ -180,6 +180,14 @@
   .rt-limits { border-left:4px solid var(--ink); padding:4px 0 4px 12px; font-size:15px; }
   @media (max-width: 900px) { .rt-head, .rt-shots { grid-template-columns:1fr; } .stages { grid-template-columns:repeat(4, 1fr); } .rt-flow { grid-template-columns:repeat(3, 1fr); } }
   @media (max-width: 560px) { .stages, .rt-flow { grid-template-columns:repeat(2, 1fr); } }
+  .rt-next { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; counter-reset:nx; }
+  .rt-next div { background:#fff; border:1.5px solid var(--ink); border-radius:12px; padding:14px 14px 12px; position:relative; }
+  .rt-next div::before { counter-increment:nx; content:counter(nx); position:absolute; top:-11px; left:12px; background:var(--ink); color:#fff;
+                         font-weight:800; font-size:12px; border-radius:999px; width:22px; height:22px; display:grid; place-items:center; }
+  .rt-next b { display:block; font-size:15px; margin:2px 0 3px; } .rt-next span { font-size:13px; color:var(--muted); }
+  .rt-next em { display:block; font-style:normal; font-size:12px; font-weight:700; margin-top:6px; }
+  @media (max-width: 900px) { .rt-next { grid-template-columns:1fr 1fr; } }
+  @media (max-width: 560px) { .rt-next { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -193,7 +201,7 @@
       <p class="by">Philip Thompson</p>
       <p class="problem">The FDA's Part 11 calls for a secure, time-stamped audit trail on regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
       <p class="answer">I designed one in-house, built and tested it at home, then prototyped what comes next.</p>
-      <a class="nextfeat" href="#real-time"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: the first live ALL STOP</b><span class="ns">A captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds later, until Quality released it with a signature. Next target: under 60 seconds. See where it stands &darr;</span></a>
+      <a class="nextfeat" href="#real-time"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: the first live ALL STOP</b><span class="ns">A captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds later, until Quality released it with a signature. Next target: under 60 seconds. See the next steps &darr;</span></a>
     </div>
     <div class="op-r">
       <p class="eyebrow">What comes next</p>
@@ -229,6 +237,13 @@
       </div>
     </div>
 
+    <p class="eyebrow" style="margin-top:6px">Next steps, in order</p>
+    <div class="rt-next">
+      <div><b>Get under 60 seconds</b><span>Review one decision at a time, shorten the model's answer, or move the review to the graphics card at lower game settings (3.6 s per review there in stage 1).</span><em>Done when: the median breach-to-stop time is 60 s or less</em></div>
+      <div><b>Catch unchecked orders before approval</b><span>Warn the Data Owner and Quality when an order names a choice the game trail has never recorded, so an order nobody can check is never signed.</span><em>Done when: the warning shows on request and approval</em></div>
+      <div><b>Close the trail's blind spots</b><span>A probe session for "Abandon.", crew report answers and results logged without the choice; then fix the wording check for options carrying game notes.</span><em>Done when: those choices are recorded and reviewed</em></div>
+      <div><b>Stage 8: the real run</b><span>One order of each type, a full session played, every verdict confirmed by Quality, and the performance report printed: latency, coverage, game impact.</span><em>Done when: the report meets every target</em></div>
+    </div>
     <p class="eyebrow" style="margin-top:6px">Build stages · ■ done · ◧ working, not yet to target · □ next</p>
     <div class="stages">
       <div><span class="sym">■</span><b>1 Measure</b><span>Time and memory budget</span></div>
