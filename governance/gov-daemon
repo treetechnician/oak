@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gov-daemon - Governance core G0.2.0 (root service): the orders register for captain's orders.
+"""gov-daemon - Governance core G0.2.1 (root service): the orders register for captain's orders.
 
 Real-time change control for one lab system, with a register that follows the project's Event ID Standard 1.0
 (event IDs, gapless sequence, SHA-256 hash chain, anchors). In the Star Trek Command module an approved change is a
@@ -41,7 +41,7 @@ import sys
 import threading
 import time
 
-VERSION = "G0.2.0"
+VERSION = "G0.2.1"
 CONF = "/etc/governance.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
@@ -476,7 +476,8 @@ class Service:
     # -- requests
     def handle(self, req, uid, origin="local"):
         caller = pwd.getpwuid(uid).pw_name
-        where = f"; entered by desktop account {caller}" + (f"; {origin}" if origin != "local" else "")
+        where = (f"; entered by desktop account {caller}" if origin == "local"
+                 else f"; connected as {caller}, {origin}")
         cmd = req.get("cmd")
         self.expire()
         remote = origin != "local"

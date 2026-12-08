@@ -48,3 +48,30 @@ By hand on the installed system (POPOS1), with real accounts and passwords, 7 De
 - **The register verifies intact:** 15 events.
 
 Stage 2 closed 7 December 2026.
+
+## G0.2.0, 7 December 2026 (stage 3: the Windows Governance Console)
+
+- **One account per connection.** The console connects over SSH as one account at a time (a Data Owner or Quality), using the laptop's key. That key can run only `gov-relay`, which passes requests to the service.
+- **Two factors over SSH.** The service recognizes remote callers itself, from the relay process and its SSH connection, never from anything the caller sends. Over SSH a signer must sign as the account they connected as: two factors, the laptop's key and the password.
+- **No acknowledgments over SSH.** The captain acknowledges at the game.
+- **Every remote step records the laptop's address.**
+- **`remote-setup.sh` opens the link; `--remove` closes it.** The SSH server is limited to the Data Owner and Quality accounts, the home network (192.168.0.0/24, also enforced by ufw) and key sign-in only. It allows no root sign-in and no forwarding of any kind.
+- **A false failure in the setup checks was found and fixed.** The first run reported "no root sign-in" as failed while the setting was `no`. Strict pipe handling counted grep's early stop as a failure. The checks now run without it, and the re-run passed 12 of 12.
+
+### Challenge tests, by hand, 7 December 2026
+
+- **Laptop setup:** the PC's fingerprint matched (`SHA256:Rr1Gje1wemKziQsVwzaLzTdpX3YsO68Txw73nAX53pk`), and the laptop's key was accepted.
+- **CC-2026-003** (Prohibition: no combat unless ambushed, Medium):
+  - requested by towner from the console (event 020);
+  - approved by tquality from the console (021);
+  - both marked "remote over SSH from 192.168.0.102";
+  - acknowledged by the captain on the PC (022).
+- **A second command through the key was refused.** `ssh ... towner@192.168.0.103 whoami` didn't run `whoami`. The relay ran instead and rejected non-JSON input.
+- **Automated tests:** 37 of 37 passed, including signing as a different account than the one connected (refused) and acknowledgment over SSH (refused).
+- **The register verifies intact:** 22 events.
+
+## G0.2.1, 7 December 2026
+
+- **Clearer wording for remote records.** They now read "connected as <account>, remote over SSH from <address>" instead of "entered by desktop account <account>". Over SSH the account is the one the laptop connected as, not a desktop. No other change; tests 37 of 37.
+
+Stage 3 closed 7 December 2026.

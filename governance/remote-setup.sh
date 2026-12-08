@@ -113,7 +113,9 @@ fi
 echo
 echo "==> Checks"
 fails=0
-check() { if eval "$2" >/dev/null 2>&1; then echo "  PASS  $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
+# Checks run without pipefail: grep -q stops reading at its first match, and sshd -T then gets a broken pipe,
+# which pipefail would count as a failure even though the setting is right.
+check() { if ( set +o pipefail; eval "$2" ) >/dev/null 2>&1; then echo "  PASS  $1"; else echo "  FAIL  $1"; fails=$((fails+1)); fi; }
 FIRST="$(echo $SIGNERS | cut -d' ' -f1)"
 check "governance service running"      "systemctl is-active --quiet governance"
 check "governance service is G0.2.x"    "grep -q 'VERSION = \"G0.2.' /usr/local/sbin/gov-daemon"
