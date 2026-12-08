@@ -2,7 +2,7 @@
 
 *Philip Thompson · December 2026*
 
-> **Next feature:** real-time change control via the Governance Console's Starfleet Command interface. Approved captain's orders reach a Starfleet Command panel beside the game in seconds, and the AI audit trail review is reconciled against them. [Read the design plan](governance/design-plan.md)
+> **Now working (7 December 2026): real-time change control, with the first live ALL STOP.** Approved captain's orders reach a Starfleet Command panel beside the game, where status lights show each order's state. In the first live test a captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds after the choice, until Quality released it with a signature. Next target: under 60 seconds. [One-page report](governance/stage7-allstop.pdf) · [Design plan](governance/design-plan.md) · [Decisions and findings](governance/DECISIONS.md)
 
 **Part 11-style audit trails, designed in-house where the vendor provided none, built at home and verified by challenge testing.**
 

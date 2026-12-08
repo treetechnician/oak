@@ -51,7 +51,7 @@ import sys
 import threading
 import time
 
-VERSION = "G0.4.0"
+VERSION = "G0.5.0"
 CONF = "/etc/governance.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
@@ -62,6 +62,19 @@ RISKS = ("High", "Medium", "Low")
 RELAY = "/usr/local/bin/gov-relay"
 REMOTE_COMMANDS = {"orders", "verify", "trail", "request", "rescind", "approve", "reject", "release"}
 ROOT_COMMANDS = {"loop_orders", "loop_record"}
+REVIEW_STUCK_S = 300       # one review running longer than this: orders show NOT CHECKED
+LOOP_SILENT_S = 30          # no heartbeat from the review loop for this long during play: orders show NOT CHECKED
+# Choices the game trail cannot see (live test, 7 December 2026): leaving an event records no result, so no choice.
+BLIND_OPTIONS = {"abandon", "leave for now"}
+
+
+def blind_spot(o):
+    """Why the trail can't check this order, or "" if it can."""
+    c = o.get("clauses") or {}
+    opt = " ".join(str(c.get("option", "")).split()).strip().strip(".").casefold()
+    if o.get("type") in ("Prohibition", "Required choice") and opt in BLIND_OPTIONS:
+        return "the game trail can't see \"" + str(c.get("option")) + "\" being chosen (it closes the event without a result)"
+    return ""
 MEANINGS = {
     "request": "Requested: captain's order {id}",
     "rescind": "Requested: rescission of captain's order {target}",
@@ -483,7 +496,40 @@ class Service:
     def summary(self, o):
         keys = ("id", "type", "lab_system", "risk", "text", "until", "state", "requested_by", "decided_by",
                 "acknowledged_by", "acknowledged_at", "target", "reason", "stop_on_breach")
-        return {k: o.get(k, "") for k in keys}
+        out = {k: o.get(k, "") for k in keys}
+        out["light"] = self.light(o)
+        return out
+
+    # -- status lights (G0.5.0): what the panel shows beside each order
+    def light(self, o, now=None):
+        """One status per order, for the panel's light. Green means "checked and complying", never just "no news":
+        an order whose decisions are still waiting for review, or that the trail can't check, is not green."""
+        now = now or time.time()
+        stop = self.st.get("stop", {})
+        if stop.get("active") and stop.get("order_id") == o.get("id"):
+            return {"level": "stop", "word": "ALL STOP", "why": f"broken by decision {stop.get('decision', '')}; "
+                                                                 f"the game is frozen until Quality releases it"}
+        n = o.get("breaches_session", 0)            # reset when Game Access Control starts a new game session
+        if n:
+            last = o.get("last_breach", "")
+            return {"level": "broken", "word": "BROKEN", "why": f"broken {n} time(s) this session, last at {last[11:19]}; "
+                                                                f"severity waits for Quality"}
+        if o.get("state") == "approved":
+            return {"level": "attention", "word": "ACK NEEDED", "why": "approved; acknowledge to receive it"}
+        if o.get("state") != "acknowledged":
+            return {"level": "off", "word": o.get("state", "").upper(), "why": ""}
+        blind = blind_spot(o)
+        if blind:
+            return {"level": "off", "word": "NOT CHECKABLE", "why": blind}
+        q = self.st.get("queue", {})
+        if self.game_running() and (now - q.get("at", 0) > LOOP_SILENT_S or
+                                    (q.get("busy_since") and now - q["busy_since"] > REVIEW_STUCK_S)):
+            return {"level": "attention", "word": "NOT CHECKED", "why": "the review loop has gone quiet or is stuck"}
+        if q.get("pending"):
+            return {"level": "attention", "word": "CHECKING", "why": f"{q['pending']} decision(s) waiting for the AI review"}
+        reached = (self.st.get("review") or {}).get("reached", "")
+        return {"level": "ok", "word": "OK", "why": ("complying; reviewed up to " + reached[11:19] + " UTC") if reached
+                else "complying; no decisions to review yet"}
 
     # -- requests
     def handle(self, req, uid, origin="local"):
@@ -521,6 +567,11 @@ class Service:
                 ids = ", ".join(o["id"] for o in waiting)
                 self.W(caller, "game start held", ids, "denied",
                        detail=f"waiting for the captain's acknowledgment: {ids}" + where)
+            if not waiting:                         # a game session starts: "broken this session" counts from here
+                self.st["session_start"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                for o in self.st["orders"].values():
+                    o["breaches_session"] = 0
+                self.register.save_state()
             return {"result": "ok", "hold": bool(waiting), "waiting": [self.summary(o) for o in waiting]}
         if cmd == "trail":
             readers = members(self.cfg["OWNERS_GROUP"]) | members(self.cfg["QUALITY_GROUP"]) | members(self.cfg["ADMINS_GROUP"])
@@ -662,8 +713,15 @@ class Service:
                                      "at": dt.datetime.now().strftime("%H:%M:%S")}
                 row = self.W("system", "review used" if rec.get("ok") else "review not usable", rec.get("window", ""),
                              "success" if rec.get("ok") else "warning", detail=rec.get("detail", ""))
+            elif kind == "queue":                   # the loop's heartbeat: decisions waiting for review (state only)
+                self.st["queue"] = {"pending": int(rec.get("pending", 0)), "busy_since": float(rec.get("busy_since") or 0),
+                                    "at": time.time()}
+                continue
             elif kind == "verdict":
                 o = self.st["orders"].get(rec.get("order_id"), {})
+                if o and rec.get("action", "order broken") == "order broken":
+                    o["last_breach"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    o["breaches_session"] = o.get("breaches_session", 0) + 1
                 row = self.W("system", rec.get("action", "order broken"), rec.get("decision", ""),
                              rec.get("result", "warning"), source_ref=rec.get("decision", ""), order_id=o.get("id", ""),
                              order_type=o.get("type", ""), lab_system=o.get("lab_system", ""), risk=o.get("risk", ""),

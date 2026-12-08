@@ -6,6 +6,15 @@ force. A new order brings the panel to the front with a desktop notification: "C
 The captain acknowledges an order here with their own password; it applies from that moment. The panel only shows
 and asks: the governance service checks the signature and records everything.
 
+Status lights (G0.5.0): each order has a light, and the light always comes with a symbol and a word, so it reads
+without color too (color-blind viewers, black-and-white printouts):
+    red, flashing   ■■ ALL STOP      this order stopped the ship
+    red             ■ BROKEN         broken this session; the severity waits for Quality
+    amber           ▲ ACK NEEDED / CHECKING / NOT CHECKED   needs attention, or not yet confirmed
+    green           ● OK             acknowledged, and every decision reviewed so far complies
+    grey            ○ NOT CHECKABLE  the game trail can't see this choice
+Green means "checked", never just "no news": while decisions wait for the AI review the light stays amber.
+
 Game Access Control starts the panel with the game. It can also be opened from the applications menu.
 """
 
@@ -17,9 +26,18 @@ import socket
 import subprocess
 import sys
 
-VERSION = "G0.4.0"
+VERSION = "G0.5.0"
 SOCKET = os.environ.get("GOV_SOCKET", "/run/governance/gov.sock")
 POLL_MS = 5000
+FLASH_MS = 500
+ORDER = {"stop": 0, "broken": 1, "attention": 2, "ok": 3, "off": 4}   # most urgent lights first
+LIGHTS = {                                   # level: (fill color, symbol)
+    "stop": ("#e00000", "■■"),
+    "broken": ("#e00000", "■"),
+    "attention": ("#ffb000", "▲"),
+    "ok": ("#00b000", "●"),
+    "off": ("#9a9a9a", "○"),
+}
 
 
 def ask(request, path=SOCKET, timeout=30):
@@ -86,6 +104,16 @@ def main():
     seen = set()
     stopped = {"id": None}
     first = {"poll": True}
+    flashing = []                                          # canvases of ALL STOP lights, toggled by flash()
+
+    def flash(on=[True]):
+        on[0] = not on[0]
+        for cv, item in list(flashing):
+            try:
+                cv.itemconfigure(item, fill=LIGHTS["stop"][0] if on[0] else "black")
+            except tk.TclError:
+                flashing.remove((cv, item))
+        root.after(FLASH_MS, flash)
 
     def acknowledge(oid, text):
         pw = simpledialog.askstring("Acknowledge order",
@@ -109,16 +137,36 @@ def main():
             note.set(f"Not accepted: {r.get('message', r.get('result'))}")
         refresh()
 
+    drawn = {}                                             # what each box shows now, to redraw only on a change
+
     def fill(box, orders, waiting):
+        # Redraw only when something shown has changed. Rebuilding every row on every poll made the panel flicker.
+        shown = json.dumps([[o.get(k) for k in ("id", "risk", "text", "acknowledged_at", "light")] for o in orders],
+                           sort_keys=True)
+        if drawn.get(str(box)) == shown:
+            return
+        drawn[str(box)] = shown
         for w in box.winfo_children():
             w.destroy()
         if not orders:
             ttk.Label(box, text="None.").pack(anchor="w")
         for o in orders:
+            light = o.get("light") or {"level": "off", "word": "", "why": ""}
+            color, symbol = LIGHTS.get(light["level"], LIGHTS["off"])
             row = ttk.Frame(box)
             row.pack(fill="x", pady=2)
-            ttk.Label(row, text=f"{o['id']}  ({o['risk']} risk)", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+            top = ttk.Frame(row)
+            top.pack(fill="x")
+            cv = tk.Canvas(top, width=22, height=22, highlightthickness=0)
+            item = cv.create_oval(2, 2, 20, 20, fill=color, outline="black", width=2)
+            cv.pack(side="left", padx=(0, 6))
+            if light["level"] == "stop":
+                flashing.append((cv, item))
+            ttk.Label(top, text=f"{symbol} {light['word']}", font=("TkDefaultFont", 10, "bold")).pack(side="left", padx=(0, 8))
+            ttk.Label(top, text=f"{o['id']}  ({o['risk']} risk)", font=("TkDefaultFont", 10, "bold")).pack(side="left")
             ttk.Label(row, text=o["text"], wraplength=440, justify="left").pack(anchor="w")
+            if light.get("why"):
+                ttk.Label(row, text=light["why"], wraplength=440, justify="left", foreground="#333").pack(anchor="w")
             if waiting:
                 ttk.Button(row, text="Acknowledge...", command=lambda i=o["id"], t=o["text"]: acknowledge(i, t)).pack(anchor="e")
             else:
@@ -153,7 +201,7 @@ def main():
         review.set(f"AI review reached {rv['reached'][11:19]} UTC, {rv.get('lag_s', '?')} s behind (checked {rv.get('at', '')})"
                    if rv.get("reached") else "AI review: nothing reviewed yet in this session")
         fill(waiting_box, waiting, True)
-        fill(force_box, in_force, False)
+        fill(force_box, sorted(in_force, key=lambda o: ORDER.get((o.get("light") or {}).get("level"), 9)), False)
         new = [o for o in waiting if o["id"] not in seen]
         for o in waiting:
             seen.add(o["id"])
@@ -169,6 +217,7 @@ def main():
         root.after(POLL_MS, refresh)
 
     refresh()
+    flash()
     root.mainloop()
     lock.close()
 

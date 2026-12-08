@@ -70,6 +70,22 @@ A small window beside the game, `starfleet-panel`. It shows new captain's orders
 - **Game starts are held** while an order waits (Game Access Control 0.5.0), and the hold is recorded. Every allowed start opens the panel.
 - **Ignoring the panel becomes a finding.** An order that arrives during play and goes unacknowledged for 10 minutes of play is recorded as a finding (proposed severity Minor).
 
+### Status lights (G0.5.0)
+
+Each order on the panel has a light. The light always comes with a symbol and a word, so it reads without color too: for color-blind viewers, and on a black-and-white printout.
+
+| Light | Symbol and word | Meaning |
+|---|---|---|
+| Red, flashing | ■■ ALL STOP | This order stopped the ship. |
+| Red | ■ BROKEN | Broken this game session; the severity waits for Quality. |
+| Amber | ▲ ACK NEEDED | Approved; the captain hasn't acknowledged it. |
+| Amber | ▲ CHECKING | Decisions are waiting for the AI review. |
+| Amber | ▲ NOT CHECKED | The review loop has gone quiet (no heartbeat for 30 s during play) or one review has run over 5 minutes. |
+| Green | ● OK | Acknowledged, and every decision reviewed so far complies. |
+| Grey | ○ NOT CHECKABLE | The game trail can't see this choice ("Abandon.", "Leave for now."). |
+
+**Green means "checked", never just "no news".** While decisions wait for review the light stays amber, and a silent loop turns it amber too. The most urgent lights sort to the top. The review loop sends the service a heartbeat every 10 s with the number of decisions waiting.
+
 ## The review loop and ALL STOP (G0.4.0)
 
 `gov-loop` (root service) runs the loop of the design plan through the existing audit trail system.

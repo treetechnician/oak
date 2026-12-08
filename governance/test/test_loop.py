@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review loop and ALL STOP tests (G0.4.0). Needs no root, no game and no Ollama: a stand-in model words the facts
+"""Review loop, ALL STOP and status light tests (G0.5.0). Needs no root, no game and no Ollama: a stand-in model words the facts
 perfectly (or badly, on request), and the governance service runs in a temporary folder.
 Run:  python3 test/test_loop.py  (the summarizer and game trail folders must sit beside this one, as in the repo)
 """
@@ -106,6 +106,9 @@ check("the stop records the loop's reaction time", stop and "loop reaction time"
 r = svc.handle({"cmd": "orders"}, 1000)
 check("the panel sees the ALL STOP", r["stop"].get("active") is True and r["stop"]["order_id"] == stop_id, r["stop"])
 check("the panel sees how far the review has reached", r["review"].get("reached"), r["review"])
+def light(oid):
+    return next(o for o in svc.handle({"cmd": "orders"}, 1000)["orders"] if o["id"] == oid)["light"]
+check("light: the order that stopped the ship flashes ALL STOP", light(stop_id)["level"] == "stop", light(stop_id))
 
 r = svc.handle(dict(cmd="release", reason="seen", signer="vacation", password="p"), 1000)
 check("the captain may not release an ALL STOP", r.get("result") == "denied", r)
@@ -114,6 +117,26 @@ check("a release needs a reason", r.get("result") == "error", r)
 r = svc.handle(dict(cmd="release", reason="Breach reviewed; captain briefed", signer="tquality", password="q"), 1000)
 check("Quality releases with a signature; the game resumes", r.get("result") == "ok" and 4242 in resumed, r)
 check("no ALL STOP active after the release", svc.handle({"cmd": "orders"}, 1000)["stop"].get("active") is False)
+check("light: after the release the order shows BROKEN this session", light(stop_id)["word"] == "BROKEN", light(stop_id))
+svc.game_running = lambda: True
+svc.handle({"cmd": "launch_check"}, 1000)
+svc.st["queue"]["at"] = time.time() - 60                 # no heartbeat for a minute
+check("light: a new game session clears BROKEN; with the loop quiet, NOT CHECKED (amber)",
+      light(stop_id)["word"] == "NOT CHECKED" and light(stop_id)["level"] == "attention", light(stop_id))
+lp.Loop.heartbeat(loop, pending=2, busy=True)
+check("light: decisions waiting for review show CHECKING, not OK", light(lim_id)["word"] == "CHECKING", light(lim_id))
+svc.st["queue"]["busy_since"] = time.time() - 400
+check("light: a review running too long shows NOT CHECKED", light(lim_id)["word"] == "NOT CHECKED", light(lim_id))
+lp.Loop.heartbeat(loop, pending=0, busy=False)
+check("light: nothing waiting, nothing broken: OK (green)", light(lim_id)["level"] == "ok", light(lim_id))
+blind_id = order(type="Prohibition", clauses={"option": "Abandon."}, stop_on_breach=True)
+check("light: approved, not acknowledged: ACK NEEDED", light(blind_id)["word"] == "ACK NEEDED", light(blind_id))
+svc.handle(dict(cmd="acknowledge", order_id=blind_id, signer="vacation", password="p"), 1000)
+check("light: an option the trail can't see: NOT CHECKABLE (grey)", light(blind_id)["level"] == "off" and
+      light(blind_id)["word"] == "NOT CHECKABLE", light(blind_id))
+r = svc.handle(dict(cmd="rescind", order_id=blind_id, reason="not checkable", signer="towner", password="o"), 1000)
+svc.handle(dict(cmd="approve", order_id=r["order_id"], reason="ok", signer="tquality", password="q"), 1001)
+svc.game_running = lambda: False
 check("the loop has nothing left to review", loop.step() is False)
 r = svc.handle({"cmd": "loop_record", "records": []}, 1000)
 check("only root may send review results", r.get("result") == "denied", r)

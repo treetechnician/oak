@@ -155,3 +155,21 @@ Stage 3 closed 7 December 2026.
 - review loop 22 of 22 (the two new checks fail on G0.4.0);
 - core 43 of 43;
 - summarizer 33 of 33.
+
+## G0.5.0, 7 December 2026 (status lights on the Starfleet Command panel)
+
+**Decision (user, 22:34 to 22:35).** The panel would be truer to its purpose with color-coded lights that draw attention to the relevant orders. Built the same evening.
+
+**Built.**
+- **One light per order,** worked out by the governance service: ALL STOP (red, flashing), BROKEN this session (red), ACK NEEDED, CHECKING or NOT CHECKED (amber), OK (green), NOT CHECKABLE (grey).
+- **Never color alone.** Each light carries a symbol and a word (■■ ■ ▲ ● ○), for color-blind viewers and black-and-white printouts.
+- **Green means checked.** It shows only when every decision so far has been reviewed and complies. Decisions waiting for the AI review keep the light amber. The loop sends a heartbeat every 10 s from its own thread, so a long review doesn't look like a silent loop. No heartbeat for 30 s during play, or one review running over 5 minutes, turns lights amber (NOT CHECKED). This applies tonight's lesson about false assurance.
+- **BROKEN resets** when Game Access Control starts a new game session.
+- **NOT CHECKABLE** covers the options found blind in the live test ("Abandon.", "Leave for now."). The fuller check, whether the trail has ever recorded an option, is still open.
+
+**Tests:**
+- review loop 29 of 29 (7 new, for the lights);
+- core 43 of 43.
+The panel itself (Tk) is checked by eye on the PC.
+
+**Flicker fixed (user, 22:38: "it flickers a lot, always has").** The panel deleted and redrew every order row on every 5-second poll. It now redraws a box only when something it shows has changed.

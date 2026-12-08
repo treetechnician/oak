@@ -24,12 +24,13 @@ import subprocess
 import sys
 import time
 
-VERSION = "G0.4.1"
+VERSION = "G0.5.0"
 CONF = "/etc/governance.conf"
 SOCKET = "/run/governance/gov.sock"
 STATE = "/var/lib/governance/loop.json"
 REVIEWS = "/var/lib/governance/reviews"
 POLL_S = 2
+HEARTBEAT_S = 10
 MAX_WINDOW = 4
 REVIEW_EVENTS = {"game decision", "game dialogue choice", "game crew report choice", "game away mission",
                  "game combat", "game research", "game building"}
@@ -174,6 +175,7 @@ def severity(order, row, repeats, before_ack):
 class Loop:
     def __init__(self, cfg):
         self.cfg = cfg
+        self.beat = {"pending": 0, "busy_since": 0}
         os.makedirs(REVIEWS, mode=0o700, exist_ok=True)
         try:
             with open(STATE) as fh:
@@ -223,8 +225,27 @@ class Loop:
         with open(draft, encoding="utf-8") as fh:
             return fh.read(), draft
 
+    def heartbeat(self, pending=None, busy=None):
+        """Tell the service how many decisions wait for review, and whether a review is running (G0.5.0, for the
+        panel's lights). A thread sends it every HEARTBEAT_S seconds, also during a long review; the service shows
+        orders as NOT CHECKED if the beats stop, or if one review runs longer than it should."""
+        if pending is not None:
+            self.beat["pending"] = pending
+        if busy is not None:
+            self.beat["busy_since"] = time.time() if busy else 0
+        ask({"cmd": "loop_record", "records": [{"kind": "queue", **self.beat}]})
+
+    def beating(self):
+        while True:
+            time.sleep(HEARTBEAT_S)
+            try:
+                self.heartbeat()
+            except OSError:
+                pass
+
     def step(self):
         header, rows = self.pending()
+        self.heartbeat(pending=len(rows), busy=bool(rows))
         if not rows:
             return False
         rows = rows[:MAX_WINDOW]
@@ -296,6 +317,8 @@ class Loop:
         return True
 
     def run(self):
+        import threading
+        threading.Thread(target=self.beating, daemon=True).start()
         while True:
             try:
                 busy = self.step()
