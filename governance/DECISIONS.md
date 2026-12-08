@@ -75,3 +75,33 @@ Stage 2 closed 7 December 2026.
 - **Clearer wording for remote records.** They now read "connected as <account>, remote over SSH from <address>" instead of "entered by desktop account <account>". Over SSH the account is the one the laptop connected as, not a desktop. No other change; tests 37 of 37.
 
 Stage 3 closed 7 December 2026.
+
+## G0.3.0, 7 December 2026 (stage 4: the Starfleet Command panel)
+
+- **The panel shows the captain's orders and takes the acknowledgment.** `starfleet-panel` is a small window beside the game. It shows new orders waiting for acknowledgment and the orders in force. A new order brings it to the front with a desktop notification: "Captain, Starfleet Command orders: …". The captain acknowledges with their own password.
+- **Game starts are held while an order waits.** Game Access Control's gate (0.5.0) asks the service before every start (`launch_check`), and the service records the hold. Every allowed start opens the panel.
+- **Ignoring the panel during play becomes a finding.** An order that arrives during play and goes unacknowledged for 10 minutes of play is recorded once, as a finding with proposed severity Minor.
+
+### Tests, 7 December 2026
+
+- **Automated:** 43 of 43 passed:
+  - the start is held while an order waits, and the hold is recorded;
+  - the hold check isn't available over SSH;
+  - no finding before 10 minutes of play;
+  - after 10 minutes, the finding is recorded exactly once;
+  - after acknowledgment, the game starts.
+- **By hand, first run:** the captain acknowledged CC-2026-004 on the panel before starting the game (033). That's a real acknowledgment, kept on the record, so the test was run again with a new order.
+- **By hand, second run:**
+  - towner requested CC-2026-005 (no away mission below 80%) from the laptop (034), and tquality approved it (035);
+  - the notification appeared, and the panel came to the front;
+  - the next game start was held, naming CC-2026-005, and the panel opened (036);
+  - the captain acknowledged on the panel (037);
+  - the game then started.
+- **The register verifies intact:** 37 events.
+- **Finding: the panel does not stay above the game.** The window is set to stay on top, but on the COSMIC desktop the game covers it. This is the case the design plan allowed for. The fallback: run the game windowed, with the panel docked beside it; new orders still arrive as notifications.
+- **Finding: the console offered the wrong role's buttons.** Working as Quality, the console still offered "Request an order", and tquality tried three times (027–029). All three were refused and recorded, but the console shouldn't offer them. Fixed in G0.3.1.
+
+## G0.3.1, 7 December 2026
+
+- **The service reports the caller's roles** with the order list.
+- **The console greys out the other role's buttons.** Working as Quality, the Data Owner buttons are off, and the reverse. The service still checks every role itself; this only stops the console offering actions that would be refused. Tests 43 of 43.

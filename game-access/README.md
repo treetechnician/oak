@@ -1,4 +1,4 @@
-# Game Access Control 0.4.0
+# Game Access Control 0.5.0
 
 Part 11-style user access control for starting **Star Trek: Voyager - Across the Unknown** on the home Pop!_OS PC, with a readable, tamper-evident access trail and an administrator tool for changing local user access. Home prototype, to demonstrate "what could be"; not for the qualified work instrument.
 
@@ -124,6 +124,8 @@ No one is a player after install, including you. Your first start is refused wit
 - Python standard library only (plus Tk for the two windows). The password check uses the system's PAM through `ctypes`.
 
 ## Version history
+
+- **0.5.0** (7 December 2026): **captain's orders at the gate.** Where the governance core is installed (`../governance/`), the gate asks it before every game start. While an approved captain's order waits for acknowledgment, the start is held, the governance register records the hold, and the Starfleet Command panel opens. Every allowed start opens the panel beside the game. If the governance service is installed but unreachable, the game doesn't start (fails closed). Only the gate changed; the access service stays 0.4.0.
 
 - **0.4.0** (6 December 2026): **data owners**. A third role group, `data-owners`, the people responsible for the data files, alone approve or reject access to protected data files; administrators keep application access and accounts but may not decide on data access. Data owners sign in to the same admin tool, at the PC or remotely from the laptop (`remote-setup.sh --account`). The installer creates the group; the access service records which role every signature was made as. Development tests: data owner rules 17 checks; remote 24; slot test updated so the release is signed by a data owner.
 

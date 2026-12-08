@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install or update the Governance core G0.1.0 on Pop!_OS 24.04.
+# Install or update the Governance core G0.3.0 on Pop!_OS 24.04 (also updates Game Access Control's gate to 0.5.0).
 # Usage:  sudo bash install.sh --quality QUALITY_ACCOUNT
 #   QUALITY_ACCOUNT: an existing account that will hold the Quality role (Starfleet Command). It must not be a
 #   Data Owner or a System Administrator (separation of duties); the installer refuses such an account.
@@ -34,6 +34,13 @@ echo "==> Password check service (PAM) and programs"
 install -m 644 "$HERE/governance.pam" /etc/pam.d/governance
 install -m 755 "$HERE/gov-daemon" /usr/local/sbin/gov-daemon
 install -m 755 "$HERE/gov"        /usr/local/bin/gov
+install -m 755 "$HERE/starfleet-panel" /usr/local/bin/starfleet-panel
+install -m 644 "$HERE/starfleet-panel.desktop" /usr/share/applications/starfleet-panel.desktop
+dpkg -s python3-tk >/dev/null 2>&1 || apt-get install -y python3-tk >/dev/null
+dpkg -s libnotify-bin >/dev/null 2>&1 || apt-get install -y libnotify-bin >/dev/null
+if [[ -x /usr/local/bin/gac-gate && -f "$HERE/../game-access/gac-gate" ]]; then
+  install -m 755 "$HERE/../game-access/gac-gate" /usr/local/bin/gac-gate      # 0.5.0: holds starts for unacknowledged orders
+fi
 if [[ ! -f /etc/governance.conf ]]; then
   sed -e "s|@ANCHOR_DIR@|$QHOME/governance-anchors|" -e "s|@ANCHOR_OWNER@|$QUALITY|" "$HERE/governance.conf" > /etc/governance.conf
   chmod 644 /etc/governance.conf
@@ -59,7 +66,7 @@ fi
 
 echo "==> Checks"
 fails=0
-check() { if eval "$2" >/dev/null 2>&1; then echo "   [PASS] $1"; else echo "   [FAIL] $1"; fails=$((fails+1)); fi; }
+check() { if ( set +o pipefail; eval "$2" ) >/dev/null 2>&1; then echo "   [PASS] $1"; else echo "   [FAIL] $1"; fails=$((fails+1)); fi; }
 check "governance service running"        "systemctl is-active --quiet governance"
 check "governance service starts at boot" "systemctl is-enabled --quiet governance"
 check "socket ready"                      "test -S /run/governance/gov.sock"
@@ -69,6 +76,8 @@ check "$QUALITY holds the Quality role"   "id -nG $QUALITY | grep -qw quality"
 check "$QUALITY is not a Data Owner"      "! id -nG $QUALITY | grep -qw data-owners"
 check "$QUALITY is not an administrator"  "! id -nG $QUALITY | grep -qw trail-admins"
 check "command-line tool installed"       "test -x /usr/local/bin/gov"
+check "Starfleet Command panel installed" "test -x /usr/local/bin/starfleet-panel"
+check "launch gate holds for orders (0.5.0)" "! test -x /usr/local/bin/gac-gate || grep -q 'VERSION = \"0.5.' /usr/local/bin/gac-gate"
 echo
 if [[ $fails -eq 0 ]]; then
   echo "Done. Try:  gov orders"

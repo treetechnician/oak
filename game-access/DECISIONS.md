@@ -240,3 +240,13 @@ Installed with `install.sh --admin trailadmin` (service 0.4.0 started at 15:32:5
 Screenshots 22 and 23 in the gallery.
 
 **Finding (for 0.4.1):** the signature dialog showed the administrator the data owner's meaning ("Approved by the data owner: ...") and asked for a reason and password before the service refused. The refusal is correct and recorded, but the tool should say before signing that only a data owner may decide, and not offer the data owner's meaning to anyone else.
+
+## A19. Build 0.5.0: captain's orders at the gate (7 December 2026, governance stage 4)
+
+From the governance design plan (draft 3, `../governance/design-plan.md`), which was tentatively approved: the game won't start while a captain's order waits for acknowledgment.
+
+- **Only the gate changed.** Before starting the game it asks the governance service (`launch_check`). The governance service, not this program, records a held start in the orders register.
+- **The governance core is optional.** Without it (no `/etc/governance.conf`) the gate behaves as before. If it is installed but unreachable, the game doesn't start, the same fail-closed rule as the access service.
+- **The panel opens with the game.** After an allowed start, the gate opens the Starfleet Command panel (`starfleet-panel`) beside the game, then starts the game as before.
+- **Tests:** the hold logic was tested against a running governance service (no governance; installed with nothing waiting; installed but unreachable). The hold and acknowledgment end to end are tested by hand on the PC with the panel.
+

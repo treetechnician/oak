@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Starfleet Command panel
+Comment=Captain's orders for Star Trek: Voyager - Across the Unknown (Governance core)
+Exec=starfleet-panel
+Terminal=false
+Categories=Utility;

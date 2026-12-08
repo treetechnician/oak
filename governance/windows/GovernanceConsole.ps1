@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 
-$Version  = "G0.2.0"
+$Version  = "G0.3.1"
 $AppDir   = Join-Path $env:APPDATA "GovernanceConsole"
 $SshLog   = Join-Path $AppDir "ssh.log"
 $Settings = Get-Content (Join-Path $AppDir "settings.json") -Raw | ConvertFrom-Json
@@ -18,7 +18,7 @@ $Types    = @("Priority", "Limit", "Prohibition", "Required choice")
 
 # ---------------------------------------------------------------- the SSH link (one session, one JSON line per request)
 $script:proc = $null; $script:account = $null; $script:lab = $null; $script:module = "Star Trek Command"
-$script:orders = @(); $script:rows = @()
+$script:orders = @(); $script:rows = @(); $script:roles = @()
 function Stop-Link {
     if ($script:proc -and -not $script:proc.HasExited) {
         try { $script:proc.StandardInput.Close(); $script:proc.WaitForExit(3000) | Out-Null } catch { }
@@ -121,13 +121,17 @@ function Show-Start {
         $script:account = [string]$acctBox.SelectedItem; $script:lab = [string]$labBox.SelectedItem
         try { $r = Invoke-Gov @{ cmd = "orders" } } catch { $note.Text = $_.Exception.Message; return }
         if (@($r.labs) -notcontains $script:lab) { $note.Text = "The PC doesn't govern '$($script:lab)'."; return }
-        $script:module = $r.module
+        $script:module = $r.module; $script:roles = @($r.roles)
         $d.Tag = "ok"; $d.Close()
     })
     [void]$d.ShowDialog($form)
     if ($d.Tag -ne "ok") { if (-not $script:account) { $form.Close() }; return $false }
     $form.Text = "$($script:module) - Governance Console $Version   |   lab system: $($script:lab)   |   working as $($script:account), over SSH to $($Settings.host)"
-    $status.Text = "$($script:module): captain's orders for $($script:lab). Working as $($script:account)."
+    $isOwner = $script:roles -contains "Data Owner"; $isQuality = $script:roles -contains "Quality"
+    foreach ($b in $ownerButtons) { $b.Enabled = $isOwner }
+    foreach ($b in $qualityButtons) { $b.Enabled = $isQuality }
+    $roleText = if ($script:roles.Count) { $script:roles -join " and " } else { "no governance role" }
+    $status.Text = "$($script:module): captain's orders for $($script:lab). Working as $($script:account) ($roleText)."
     Refresh-All
     return $true
 }
@@ -157,12 +161,12 @@ $pick = {
     if ($orders.SelectedItems.Count -eq 0) { Say "Choose an order first."; return $null }
     return $orders.SelectedItems[0].Text
 }
-$ob.Controls.AddRange(@($lblOwner,
-    (New-Button "Request an order..." { Show-Request }),
-    (New-Button "Request rescission..." { $id = & $pick; if ($id) { Show-Sign "rescind" $id } }),
-    $lblQual,
-    (New-Button "Approve..." { $id = & $pick; if ($id) { Show-Sign "approve" $id } }),
-    (New-Button "Reject..." { $id = & $pick; if ($id) { Show-Sign "reject" $id } })))
+$ownerButtons = @((New-Button "Request an order..." { Show-Request }),
+                  (New-Button "Request rescission..." { $id = & $pick; if ($id) { Show-Sign "rescind" $id } }))
+$qualityButtons = @((New-Button "Approve..." { $id = & $pick; if ($id) { Show-Sign "approve" $id } }),
+                    (New-Button "Reject..." { $id = & $pick; if ($id) { Show-Sign "reject" $id } }))
+# Buttons for the other role are greyed out; the service still checks every role itself.
+$ob.Controls.AddRange(@($lblOwner) + $ownerButtons + @($lblQual) + $qualityButtons)
 $tabOrders.Controls.AddRange(@($orders, $ob))
 
 # Register

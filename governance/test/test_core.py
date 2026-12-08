@@ -114,6 +114,28 @@ check("remote: every remote step records the laptop's address", all("192.168.0.9
 r = svc.handle(dict(cmd="acknowledge", order_id=rq, signer="vacation", password="player-pw"), 1000)
 check("the captain then acknowledges locally", r.get("result") == "ok", r)
 
+# --- stage 4: launch hold and the unacknowledged-order finding
+r = call(**dict(GOOD, type="Required choice", clauses={"event": "Starship Debris", "option": "Scan first"}, risk="Low",
+                reason="Panel test")); p4 = r.get("order_id", "")
+r = call(cmd="approve", order_id=p4, reason="ok", signer="tquality", password="quality-pw")
+r = call(cmd="launch_check")
+check("stage 4: game start held while an approved order waits for acknowledgment", r.get("hold") is True and r["waiting"][0]["id"] == p4, r)
+check("stage 4: the hold is recorded", svc.register.rows()[-1]["action"] == "game start held")
+r = svc.handle({"cmd": "launch_check"}, 1000, "remote over SSH from 192.168.0.9")
+check("stage 4: launch check isn't available over SSH", r.get("result") == "denied", r)
+import time as _t
+t0 = _t.time()
+svc.check_unacknowledged(now=t0, running=True)
+svc.check_unacknowledged(now=t0 + 9 * 60, running=True)
+check("stage 4: no finding before 10 minutes of play", not svc.st["orders"][p4].get("ack_finding"))
+svc.check_unacknowledged(now=t0 + 10 * 60 + 1, running=True)
+svc.check_unacknowledged(now=t0 + 11 * 60, running=True)
+finds = [x for x in svc.register.rows() if x["action"] == "unacknowledged order finding"]
+check("stage 4: unacknowledged for 10 minutes of play is a finding, recorded once", len(finds) == 1 and "Minor" in finds[0]["detail"], finds)
+r = call(cmd="acknowledge", order_id=p4, signer="vacation", password="player-pw")
+r = call(cmd="launch_check")
+check("stage 4: after acknowledgment the game may start", r.get("hold") is False, r)
+
 # --- every refusal and signature is on the record
 rows = svc.register.rows()
 acts = [x["action"] for x in rows]

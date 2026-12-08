@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gov-daemon - Governance core G0.2.1 (root service): the orders register for captain's orders.
+"""gov-daemon - Governance core G0.3.0 (root service): the orders register for captain's orders.
 
 Real-time change control for one lab system, with a register that follows the project's Event ID Standard 1.0
 (event IDs, gapless sequence, SHA-256 hash chain, anchors). In the Star Trek Command module an approved change is a
@@ -19,6 +19,11 @@ which passes requests to this socket. The daemon recognizes such callers itself 
 connection, never from anything the caller sends). Over SSH a signer must sign as the account they connected as
 (two factors: the laptop's key and the password), acknowledgments are refused (the captain acknowledges at the
 game), and every remote step is recorded with the laptop's address.
+
+Starfleet Command panel (G0.3.0): the panel shows the orders in force and takes the captain's acknowledgment. Game
+Access Control asks before every game start (launch_check): while an approved order waits for acknowledgment the
+start is held, and the hold is recorded. An order that arrives while the game is running and goes unacknowledged for
+ACK_FINDING_MIN minutes of play is a finding of its own (proposed severity Minor), recorded once.
 
   sudo gov-daemon --verify      check the hash chain, sequence and anchors, then exit
 """
@@ -41,7 +46,7 @@ import sys
 import threading
 import time
 
-VERSION = "G0.2.1"
+VERSION = "G0.3.1"
 CONF = "/etc/governance.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
@@ -98,7 +103,7 @@ def load_config(path=CONF):
            "ADMINS_GROUP": "trail-admins", "REGISTER_DIR": "/var/log/governance", "STATE_DIR": "/var/lib/governance",
            "SOCKET": "/run/governance/gov.sock", "ANCHOR_DIR": "", "ANCHOR_OWNER": "", "SOURCE": "POPOS1-GOV-01",
            "MAX_FAILURES": "5", "FAILURE_WINDOW_MIN": "15", "LOCKOUT_MIN": "15", "PAM_SERVICE": "governance",
-           "ACK_FINDING_MIN": "10"}
+           "ACK_FINDING_MIN": "10", "GAME_EXE_MATCH": "STVoyagerSteam-Win64-Shipping.exe,STVoyager.exe"}
     if os.path.exists(path):
         with open(path) as fh:
             for line in fh:
@@ -489,11 +494,21 @@ class Service:
             return self.refuse(str(req.get("signer", "")) or caller, cmd, str(req.get("order_id", "")),
                                f"over SSH, sign as the account you connected as ({caller})", where)
         if cmd == "orders":
-            return {"result": "ok", "module": self.cfg["MODULE_NAME"], "labs": self.labs(),
+            roles = [name for name, key in (("Data Owner", "OWNERS_GROUP"), ("Quality", "QUALITY_GROUP"),
+                                            ("Captain", "CAPTAINS_GROUP"), ("System Administrator", "ADMINS_GROUP"))
+                     if caller in members(self.cfg[key])]
+            return {"result": "ok", "module": self.cfg["MODULE_NAME"], "labs": self.labs(), "roles": roles,
                     "orders": [self.summary(o) for o in self.st["orders"].values()]}
         if cmd == "verify":
             ok, findings, n = verify(self.cfg)
             return {"result": "ok", "intact": ok, "findings": findings, "count": n}
+        if cmd == "launch_check":
+            waiting = self.waiting()
+            if waiting:
+                ids = ", ".join(o["id"] for o in waiting)
+                self.W(caller, "game start held", ids, "denied",
+                       detail=f"waiting for the captain's acknowledgment: {ids}" + where)
+            return {"result": "ok", "hold": bool(waiting), "waiting": [self.summary(o) for o in waiting]}
         if cmd == "trail":
             readers = members(self.cfg["OWNERS_GROUP"]) | members(self.cfg["QUALITY_GROUP"]) | members(self.cfg["ADMINS_GROUP"])
             if caller not in readers and uid != 0:
@@ -613,6 +628,45 @@ class Service:
                      detail="the order applies from this moment; signed as captain" + where)
         return {"result": "ok", "order_id": oid, "event_id": row["event_id"], "signed": self.manifest(row)}
 
+    def waiting(self):
+        """Approved orders the captain hasn't acknowledged yet."""
+        return [o for o in self.st["orders"].values() if o.get("type") != "Rescission" and o["state"] == "approved"]
+
+    def game_running(self):
+        names = [n.strip() for n in self.cfg["GAME_EXE_MATCH"].split(",") if n.strip()]
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                    cmd = fh.read().decode(errors="replace")
+            except OSError:
+                continue
+            if any(n in cmd for n in names):
+                return True
+        return False
+
+    def check_unacknowledged(self, now=None, running=None):
+        """An order left unacknowledged for ACK_FINDING_MIN minutes while the game runs is a finding (recorded once)."""
+        now = now or time.time()
+        running = self.game_running() if running is None else running
+        if not running:
+            self.play_since = None
+            return
+        self.play_since = getattr(self, "play_since", None) or now
+        limit = float(self.cfg["ACK_FINDING_MIN"]) * 60
+        for o in self.waiting():
+            if o.get("ack_finding"):
+                continue
+            approved = dt.datetime.strptime(o.get("decided_at", ""), "%Y-%m-%d %H:%M:%S").timestamp() if o.get("decided_at") else now
+            if now - max(approved, self.play_since) >= limit:
+                o["ack_finding"] = dt.datetime.fromtimestamp(now).strftime("%Y-%m-%d %H:%M:%S")
+                self.W("system", "unacknowledged order finding", o["id"], "warning", order_id=o["id"],
+                       order_type=o["type"], lab_system=o["lab_system"], risk=o["risk"], order_text=o["text"],
+                       detail=f"approved {o.get('decided_at', '?')}; not acknowledged after {self.cfg['ACK_FINDING_MIN']} "
+                              f"minutes of play; proposed severity Minor, for Quality to confirm")
+        self.register.save_state()
+
     def manifest(self, row):
         """Part 11.50: printed name, date and time, and meaning, shown with the signed record."""
         return f"{row['signer_name']} ({row['signer']}), {row['time_local']}: {row['meaning']} [{row['event_id']}]"
@@ -649,6 +703,7 @@ class Service:
             with self.register.lock:
                 self.check_groups()
                 self.expire()
+                self.check_unacknowledged()
                 self.register.save_state()
 
 

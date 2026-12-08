@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""starfleet-panel - Governance core G0.3.0: the Starfleet Command panel (Star Trek Command module).
+
+A small window beside the game that shows the captain's orders: new ones waiting for acknowledgment, and those in
+force. A new order brings the panel to the front with a desktop notification: "Captain, Starfleet Command orders: ...".
+The captain acknowledges an order here with their own password; it applies from that moment. The panel only shows
+and asks: the governance service checks the signature and records everything.
+
+Game Access Control starts the panel with the game. It can also be opened from the applications menu.
+"""
+
+import fcntl
+import json
+import os
+import pwd
+import socket
+import subprocess
+import sys
+
+VERSION = "G0.3.0"
+SOCKET = os.environ.get("GOV_SOCKET", "/run/governance/gov.sock")
+POLL_MS = 5000
+
+
+def ask(request, path=SOCKET, timeout=30):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(path)
+        s.sendall((json.dumps(request) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    return json.loads(data.decode())
+
+
+def single_instance():
+    """Only one panel per account: a second start just exits."""
+    folder = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/starfleet-panel-{os.getuid()}"
+    os.makedirs(folder, exist_ok=True)
+    fh = open(os.path.join(folder, "starfleet-panel.lock"), "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)
+    return fh
+
+
+def notify(text):
+    try:
+        subprocess.Popen(["notify-send", "-u", "critical", "-a", "Starfleet Command", "Starfleet Command", text],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def main():
+    lock = single_instance()
+    import tkinter as tk
+    from tkinter import ttk, simpledialog
+
+    user = pwd.getpwuid(os.getuid()).pw_name
+    root = tk.Tk()
+    root.title("Starfleet Command - captain's orders")
+    root.attributes("-topmost", True)                     # stay above the game where the desktop allows it
+    root.geometry("+{}+40".format(max(root.winfo_screenwidth() - 520, 0)))
+    frame = ttk.Frame(root, padding=12)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text="STARFLEET COMMAND", font=("TkDefaultFont", 13, "bold")).pack(anchor="w")
+    header = tk.StringVar(value=f"Captain {user} - connecting...")
+    ttk.Label(frame, textvariable=header).pack(anchor="w", pady=(0, 8))
+    waiting_box = ttk.LabelFrame(frame, text="New orders - acknowledge to receive", padding=8)
+    waiting_box.pack(fill="x")
+    force_box = ttk.LabelFrame(frame, text="Orders in force", padding=8)
+    force_box.pack(fill="x", pady=(8, 0))
+    note = tk.StringVar()
+    ttk.Label(frame, textvariable=note, wraplength=470, justify="left").pack(anchor="w", pady=(8, 0))
+    seen = set()
+    first = {"poll": True}
+
+    def acknowledge(oid, text):
+        pw = simpledialog.askstring("Acknowledge order",
+                                    f"{oid}: {text}\n\nAcknowledge as captain {user}.\n"
+                                    f"Meaning: received and understood; the order applies from now.\n\nYour password:",
+                                    show="•", parent=root)
+        if pw is None:
+            return
+        try:
+            r = ask({"cmd": "acknowledge", "order_id": oid, "signer": user, "password": pw})
+        except OSError as exc:
+            note.set(f"The governance service isn't reachable: {exc}")
+            return
+        if r.get("result") == "ok":
+            note.set(f"Acknowledged and recorded: {r.get('signed', '')}")
+        elif r.get("result") == "wrong":
+            note.set(f"Wrong password. {r.get('left')} attempt(s) left before lockout. The attempt is recorded.")
+        elif r.get("result") == "locked":
+            note.set("Locked out for now after too many wrong passwords. The attempt is recorded.")
+        else:
+            note.set(f"Not accepted: {r.get('message', r.get('result'))}")
+        refresh()
+
+    def fill(box, orders, waiting):
+        for w in box.winfo_children():
+            w.destroy()
+        if not orders:
+            ttk.Label(box, text="None.").pack(anchor="w")
+        for o in orders:
+            row = ttk.Frame(box)
+            row.pack(fill="x", pady=2)
+            ttk.Label(row, text=f"{o['id']}  ({o['risk']} risk)", font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+            ttk.Label(row, text=o["text"], wraplength=440, justify="left").pack(anchor="w")
+            if waiting:
+                ttk.Button(row, text="Acknowledge...", command=lambda i=o["id"], t=o["text"]: acknowledge(i, t)).pack(anchor="e")
+            else:
+                ttk.Label(row, text=f"acknowledged {o['acknowledged_at']}", foreground="#444").pack(anchor="w")
+
+    def refresh():
+        try:
+            r = ask({"cmd": "orders"})
+        except OSError as exc:
+            header.set(f"Captain {user} - governance service unreachable ({exc.__class__.__name__})")
+            root.after(POLL_MS, refresh)
+            return
+        lab = (r.get("labs") or [""])[0]
+        orders = [o for o in r.get("orders", []) if o.get("type") != "Rescission" and o.get("lab_system") == lab]
+        waiting = [o for o in orders if o["state"] == "approved"]
+        in_force = [o for o in orders if o["state"] == "acknowledged"]
+        header.set(f"Captain {user} - {r.get('module', 'Star Trek Command')}, {lab}")
+        fill(waiting_box, waiting, True)
+        fill(force_box, in_force, False)
+        new = [o for o in waiting if o["id"] not in seen]
+        for o in waiting:
+            seen.add(o["id"])
+        if new:
+            text = "; ".join(f"{o['id']}: {o['text']}" for o in new)
+            notify(f"Captain, Starfleet Command orders: {text}")
+            root.deiconify()
+            root.lift()
+            root.attributes("-topmost", True)
+            if not first["poll"]:
+                root.bell()
+        first["poll"] = False
+        root.after(POLL_MS, refresh)
+
+    refresh()
+    root.mainloop()
+    lock.close()
+
+
+if __name__ == "__main__":
+    main()

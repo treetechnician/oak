@@ -1,4 +1,4 @@
-# Governance core G0.2.0 (stages 2 and 3)
+# Governance core G0.3.0 (stages 2 to 4)
 
 The Linux side of real-time change control: the **orders register** for captain's orders, the **electronic signatures** that make them, and the `gov` command-line tool. The Windows Governance Console (stage 3) and the Starfleet Command panel (stage 4) will talk to the same service. Design: [design-plan.md](design-plan.md).
 
@@ -62,12 +62,21 @@ Setup, in order:
 
 Safety: this opens a door for prototyping. `sudo bash remote-setup.sh --remove` closes it again.
 
+## Starfleet Command panel (stage 4)
+
+A small window beside the game, `starfleet-panel`. It shows new captain's orders waiting for acknowledgment and the orders in force.
+- **A new order** brings the panel to the front with a desktop notification: "Captain, Starfleet Command orders: …".
+- **To acknowledge,** the captain presses **Acknowledge...** and enters their own password. The order applies from that moment.
+- **Game starts are held** while an order waits (Game Access Control 0.5.0), and the hold is recorded. Every allowed start opens the panel.
+- **Ignoring the panel becomes a finding.** An order that arrives during play and goes unacknowledged for 10 minutes of play is recorded as a finding (proposed severity Minor).
+
 ## Files
 
 | File | Installed as | What |
 | --- | --- | --- |
 | `gov-daemon` | `/usr/local/sbin/gov-daemon` | The service, the only writer of the register |
 | `gov` | `/usr/local/bin/gov` | The command-line tool |
+| `starfleet-panel` | `/usr/local/bin/starfleet-panel` | The Starfleet Command panel (stage 4) |
 | `gov-relay` | `/usr/local/bin/gov-relay` | Passes the console's requests from SSH to the service (stage 3) |
 | `remote-setup.sh` | - | Turns the console's SSH link on, or off with `--remove` |
 | `windows/` | laptop | `setup-laptop.ps1` and `GovernanceConsole.ps1` |
