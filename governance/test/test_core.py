@@ -167,6 +167,39 @@ open(path, "w").write(original)
 ok, _, _ = d.verify(cfg)
 check("restored register verifies again", ok)
 
+# --- trail coverage warning (G0.5.1): orders the game trail may not be able to check
+trail = f"{tmp}/trail"
+os.makedirs(f"{trail}/open")
+with open(f"{trail}/open/session_test.csv", "w", newline="") as fh:
+    w = csv.writer(fh)
+    w.writerow(["time_utc", "elapsed_s", "event", "device", "detail", "event_id"])
+    w.writerow(["t", "0", "game event", "", "Distress Signal: Life Support | options: Risk inviting the survivors directly aboard Voyager. / Abandon.", "X-1"])
+    w.writerow(["t", "0", "game decision", "", "Distress Signal: Life Support | chose: Risk inviting the survivors directly aboard Voyager. [Shuttlebay] | result: ok", "X-2"])
+    w.writerow(["t", "0", "game dialogue choice", "", "bridge | chose: Send Tuvok to investigate [Warning: Becomes unavailable] [matched] | offered: Send Tuvok to investigate [Warning: Becomes unavailable] / No - We need all hands on deck", "X-3"])
+svc.coverage = d.TrailCoverage(trail)
+cov = lambda opt, kind="Prohibition": call(cmd="coverage", type=kind, clauses={"option": opt})["warning"]
+check("coverage: an option the trail has recorded being chosen gives no warning",
+      cov("Risk inviting the survivors directly aboard Voyager.") == "" and cov("send tuvok to investigate") == "")
+check("coverage: offered but never recorded chosen (\"Abandon.\") warns: not yet proven checkable",
+      "never recorded it being chosen" in cov("Abandon."), cov("Abandon."))
+check("coverage: never seen at all (a crew report answer) warns: check the wording",
+      "never seen this option" in cov("We have nothing to spare at the moment"))
+check("coverage: Limits and Priorities have no option, so no warning", cov("x", "Limit") == "")
+r = call(**dict(GOOD, type="Prohibition", clauses={"option": "Abandon."}))
+wid = r.get("order_id", "")
+check("coverage: the request reply carries the warning", "never recorded" in r.get("warning", ""), r)
+reg = svc.register.rows()
+check("coverage: the warning is recorded with the request", "trail warning" in reg[-1]["detail"], reg[-1]["detail"])
+check("coverage: the orders list shows the warning to Quality before signing",
+      any(o["id"] == wid and "never recorded" in o.get("trail_warning", "") for o in call(cmd="orders")["orders"]))
+r = call(cmd="approve", order_id=wid, reason="accepted with the warning", signer="tquality", password="quality-pw")
+reg = svc.register.rows()
+check("coverage: approving anyway is allowed, and recorded as approved despite the warning",
+      r.get("result") == "ok" and "approved despite trail warning" in reg[-1]["detail"], (r, reg[-1]["detail"]))
+with open(f"{trail}/open/session_test.csv", "a", newline="") as fh:
+    csv.writer(fh).writerow(["t2", "0", "game decision", "", "Distress Signal: Life Support | chose: Abandon. | result: none", "X-4"])
+check("coverage: once the trail records the option chosen, the warning clears", cov("Abandon.") == "")
+
 shutil.rmtree(tmp)
 print(f"\n{'ALL PASSED' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

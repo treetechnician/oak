@@ -1,7 +1,7 @@
 # Governance Console G0.2.0 - change control for lab systems, from this Windows laptop.
 #
 # Choose a lab system; Star Trek: Voyager - Across the Unknown opens the Star Trek Command module, where approved
-# changes are captain's orders. The console works over SSH with the governance service on the Pop!_OS PC, which
+# changes are Starfleet orders. The console works over SSH with the governance service on the Pop!_OS PC, which
 # checks every signature (account name and password), every role, and records each step with this laptop's address.
 # You connect as one account at a time (a Data Owner or Quality); "Switch account" changes it.
 # Settings: %APPDATA%\GovernanceConsole\settings.json (written by setup-laptop.ps1).
@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 
-$Version  = "G0.4.0"
+$Version  = "G0.5.1"
 $AppDir   = Join-Path $env:APPDATA "GovernanceConsole"
 $SshLog   = Join-Path $AppDir "ssh.log"
 $Settings = Get-Content (Join-Path $AppDir "settings.json") -Raw | ConvertFrom-Json
@@ -132,7 +132,7 @@ function Show-Start {
     foreach ($b in $qualityButtons) { $b.Enabled = $isQuality }
     $script:roleText = if ($script:roles.Count) { $script:roles -join " and " } else { "no governance role" }
     $roleText = $script:roleText
-    $status.Text = "$($script:module): captain's orders for $($script:lab). Working as $($script:account) ($roleText)."
+    $status.Text = "$($script:module): Starfleet orders for $($script:lab). Working as $($script:account) ($roleText)."
     Refresh-All
     return $true
 }
@@ -151,8 +151,8 @@ $top.Controls.AddRange(@($status, (New-Button "Refresh" { Refresh-All }), (New-B
 
 $tabs = New-Object Windows.Forms.TabControl; $tabs.Dock = "Fill"
 
-# Captain's orders
-$tabOrders = New-Object Windows.Forms.TabPage "Captain's orders"
+# Starfleet orders
+$tabOrders = New-Object Windows.Forms.TabPage "Starfleet orders"
 $orders = New-List @(@("Order", 110), @("State", 95), @("Type", 105), @("Risk", 60), @("Order text", 360), @("Requested by", 95),
                      @("Decided by", 90), @("Acknowledged", 160), @("Until", 90))
 $ob = New-Object Windows.Forms.FlowLayoutPanel; $ob.Dock = "Bottom"; $ob.AutoSize = $true
@@ -188,7 +188,7 @@ function Refresh-All {
     if (-not $script:account) { return }
     $r = Call @{ cmd = "orders" }; if (-not $r) { return }
     $stopNow = if ($r.stop -and $r.stop.active) { "   ALL STOP since $($r.stop.since): $($r.stop.order_id) broken by $($r.stop.decision); waits for Quality." } else { "" }
-    $status.Text = "$($script:module): captain's orders for $($script:lab). Working as $($script:account) ($($script:roleText))." + $stopNow
+    $status.Text = "$($script:module): Starfleet orders for $($script:lab). Working as $($script:account) ($($script:roleText))." + $stopNow
     $orders.BeginUpdate(); $orders.Items.Clear()
     foreach ($o in (@($r.orders) | Sort-Object id -Descending)) {
         if (-not $o) { continue }
@@ -217,18 +217,27 @@ function Verify-Register {
 
 # ---------------------------------------------------------------- signing
 function Show-Sign($action, $id) {
-    $meaning = @{ approve = "Approved: captain's order $id (or the rescission it requests)"; reject = "Rejected: request $id";
-                  rescind = "Requested: rescission of captain's order $id";
+    $meaning = @{ approve = "Approved: Starfleet order $id (or the rescission it requests)"; reject = "Rejected: request $id";
+                  rescind = "Requested: rescission of Starfleet order $id";
                   release = "Released: the ALL STOP; the game may continue" }[$action]
     $role = if ($action -eq "rescind") { "Data Owner" } else { "Quality (Starfleet Command)" }
     $d = New-Dialog "Electronic signature - $role" 640 300
     Add-Label $d "Signer: $($script:account)`nDate and time: recorded by the PC when you sign`nMeaning: $meaning" 14 12 600 60 | Out-Null
+    if ($action -eq "approve") {
+        # G0.5.1: warn Quality before signing when the game trail may not be able to check this order
+        $o = @((Call @{ cmd = "orders" }).orders) | Where-Object { $_.id -eq $id } | Select-Object -First 1
+        if ($o -and $o.trail_warning) {
+            $d.Height = 360
+            $w = Add-Label $d "WARNING: $($o.trail_warning). If you sign, the warning is recorded with your approval." 14 190 600 44
+            $w.Font = New-Object Drawing.Font($w.Font, [Drawing.FontStyle]::Bold)
+        }
+    }
     Add-Label $d "Reason (required)" 14 92 | Out-Null
     $reason = Add-Box $d 190 89 420
     Add-Label $d "Password for $($script:account)" 14 126 | Out-Null
     $p = Add-Box $d 190 123 420 $true
     $note = Add-Label $d "" 14 156 600
-    $ok = New-Object Windows.Forms.Button; $ok.Text = "Sign"; $ok.Location = New-Object Drawing.Point(535, 220)
+    $ok = New-Object Windows.Forms.Button; $ok.Text = "Sign"; $ok.Location = New-Object Drawing.Point(535, $(if ($d.Height -gt 300) { 270 } else { 220 }))
     $d.Controls.Add($ok); $d.AcceptButton = $ok
     $ok.Add_Click({
         $r = Call @{ cmd = $action; order_id = $id; reason = $reason.Text; signer = $script:account; password = $p.Text }
@@ -240,7 +249,8 @@ function Show-Sign($action, $id) {
 }
 
 function Show-Request {
-    $d = New-Dialog "$($script:module) - request a captain's order (Data Owner)" 660 520
+    $script:warnedFor = $null
+    $d = New-Dialog "$($script:module) - request a Starfleet order (Data Owner)" 660 520
     Add-Label $d "Lab system: $($script:lab)`nThe order goes to Quality (Starfleet Command) for approval. It applies from the captain's acknowledgment." 14 12 620 40 | Out-Null
     Add-Label $d "Order type" 14 64 | Out-Null
     $type = Add-Choice $d 200 61 220 $Types
@@ -275,7 +285,7 @@ function Show-Request {
     Add-Label $d "(empty: until rescinded)" 350 248 | Out-Null
     Add-Label $d "Reason (required)" 14 282 | Out-Null
     $reason = Add-Box $d 200 279 420
-    Add-Label $d "Signer: $($script:account)    Meaning: Requested: captain's order (ID given when recorded)" 14 318 | Out-Null
+    Add-Label $d "Signer: $($script:account)    Meaning: Requested: Starfleet order (ID given when recorded)" 14 318 | Out-Null
     Add-Label $d "Password for $($script:account)" 14 348 | Out-Null
     $p = Add-Box $d 200 345 420 $true
     $note = Add-Label $d "" 14 378 620
@@ -292,12 +302,22 @@ function Show-Request {
                 else { $c = @{ event = $tB.Text.Trim(); option = $tC.Text.Trim() } } }
             "Required choice" { $c = @{ event = $tB.Text.Trim(); option = $tC.Text.Trim() } }
         }
+        if ($c.option) {
+            # G0.5.1: warn before signing when the game trail may not be able to check this option; a second click goes on
+            $cv = Call @{ cmd = "coverage"; type = $kind; clauses = $c }
+            if ($cv -and $cv.warning -and $script:warnedFor -ne "$kind|$($c.option)") {
+                $script:warnedFor = "$kind|$($c.option)"
+                $note.Text = "WARNING: $($cv.warning). Click Sign and request again to request it anyway; the warning is recorded."
+                $p.Text = ""
+                return
+            }
+        }
         $r = Call @{ cmd = "request"; lab_system = $script:lab; type = $kind; clauses = $c; risk = [string]$risk.SelectedItem;
                      until = $until.Text.Trim(); reason = $reason.Text; signer = $script:account; password = $p.Text;
                      stop_on_breach = [bool]$stopBox.Checked }
         $p.Text = ""
         if (-not $r) { $d.Close(); return }
-        if (Outcome $r $note) { $d.Close(); Say "Requested as $($r.order_id), recorded as $($r.event_id).`n`n$($r.signed)`n`nIt now waits for Quality." "Signed"; Refresh-All }
+        if (Outcome $r $note) { $d.Close(); Say ("Requested as $($r.order_id), recorded as $($r.event_id).`n`n$($r.signed)`n`nIt now waits for Quality." + $(if ($r.warning) { "`n`nRecorded with the warning: $($r.warning)." } else { "" })) "Signed"; Refresh-All }
     })
     [void]$d.ShowDialog($form)
 }

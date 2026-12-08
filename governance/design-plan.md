@@ -1,6 +1,6 @@
 # Governance Console and Star Trek Command: design plan
 
-*Draft 3, tentatively approved 7 December 2026. Stage 1 complete 7 December 2026 (stage1/stage1-report.pdf); building starts with stage 2. Draft 3 runs the loop through the existing audit trail system: the AI Review Summarizer keeps the job it has today, and its output is what the reconciler checks against the captain's orders.*
+*Draft 3, tentatively approved 7 December 2026. Stage 1 complete 7 December 2026 (stage1/stage1-report.pdf); building starts with stage 2. Draft 3 runs the loop through the existing audit trail system: the AI Review Summarizer keeps the job it has today, and its output is what the reconciler checks against the Starfleet orders.*
 
 Real-time change control: an approved change reaches the lab system within seconds, and the operator acknowledges it. Game Input Trail records every decision, the existing AI Review Summarizer reviews the record as play goes on, and the reconciler compares that review with the active orders. Rules propose the severity, and a person confirms each finding.
 
@@ -11,7 +11,7 @@ Real-time change control: an approved change reaches the lab system within secon
 | Central change control system | **Governance Console**, on the Windows laptop |
 | Lab system | Star Trek: Voyager - Across the Unknown, on the Linux PC (POPOS1) |
 | The system's module in the change control system | **Star Trek Command** |
-| Approved change | A **captain's order**, numbered CC-2026-001 and up |
+| Approved change | A **Starfleet order**, numbered CC-2026-001 and up |
 | Change requester | Data Owner |
 | Change approver (QA) | **Quality**, a new role, shown in Star Trek Command as Starfleet Command |
 | Operator | The captain (the player) |
@@ -187,4 +187,4 @@ Decided by the user on 7 December, after stages 1 to 5.
 
 ## Stated plainly
 
-A home prototype. A video game stands in for a lab system, its decisions for lab actions, and captain's orders for approved changes. Nothing touches the work instrument. The AI model only words facts the script computed; it decides nothing. The reconciler's verdicts come from the decisions the review reports, checked against the record, and become records only when Quality confirms them. How close to real time the loop gets depends on the model's speed on this PC, which stage 1 measures and the report states.
+A home prototype. A video game stands in for a lab system, its decisions for lab actions, and Starfleet orders for approved changes. Nothing touches the work instrument. The AI model only words facts the script computed; it decides nothing. The reconciler's verdicts come from the decisions the review reports, checked against the record, and become records only when Quality confirms them. How close to real time the loop gets depends on the model's speed on this PC, which stage 1 measures and the report states.

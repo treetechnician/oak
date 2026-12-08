@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """starfleet-panel - Governance core G0.3.0: the Starfleet Command panel (Star Trek Command module).
 
-A small window beside the game that shows the captain's orders: new ones waiting for acknowledgment, and those in
+A small window beside the game that shows the Starfleet orders: new ones waiting for acknowledgment, and those in
 force. A new order brings the panel to the front with a desktop notification: "Captain, Starfleet Command orders: ...".
 The captain acknowledges an order here with their own password; it applies from that moment. The panel only shows
 and asks: the governance service checks the signature and records everything.
@@ -81,7 +81,7 @@ def main():
 
     user = pwd.getpwuid(os.getuid()).pw_name
     root = tk.Tk()
-    root.title("Starfleet Command - captain's orders")
+    root.title("Starfleet Command - orders for the captain")
     root.attributes("-topmost", True)                     # stay above the game where the desktop allows it
     root.geometry("+{}+40".format(max(root.winfo_screenwidth() - 520, 0)))
     frame = ttk.Frame(root, padding=12)

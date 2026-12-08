@@ -24,7 +24,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "G0.5.0"
+VERSION = "G0.5.1"
 CONF = "/etc/governance.conf"
 SOCKET = "/run/governance/gov.sock"
 STATE = "/var/lib/governance/loop.json"
@@ -81,9 +81,19 @@ def norm(text):
 
 
 # ------------------------------------------------------------------ what a decision says
+TAGS_RE = re.compile(r"(?:\s*\[[^\]]*\])+\s*$")
+
+
+def strip_tags(text):
+    """An option without the game's notes after it: the room ("[EngineeringOffice]"), the match marker ("[matched]")
+    and warnings ("[Warning: Becomes unavailable]"). G0.5.1: only the last note was dropped before, so a review that
+    named "Send Tuvok to investigate" was refused for leaving out its warning (live test, 7 December 2026)."""
+    return TAGS_RE.sub("", text or "").strip()
+
+
 def chosen(row):
-    m = re.search(r"chose: (.*?)(?: \[[^\]]*\])?(?: \| |$)", row["detail"])
-    return m.group(1).strip() if m else ""
+    m = re.search(r"chose: (.*?)(?: \| |$)", row["detail"])
+    return strip_tags(m.group(1)) if m else ""
 
 
 def place(row):
@@ -137,7 +147,7 @@ def breaks(order, row, history):
                 return "combat without an ambush"
             return None
         if kind in ("game decision", "game dialogue choice", "game crew report choice") and \
-                norm(chosen(row)) == norm(c.get("option", "")) and \
+                norm(chosen(row)) == norm(strip_tags(c.get("option", ""))) and \
                 (not c.get("event") or norm(place(row)) == norm(c["event"])):
             return f'chose the prohibited option "{chosen(row)}"'
         return None
@@ -147,7 +157,7 @@ def breaks(order, row, history):
             return f"away mission at {m.group(1)}% success chance, below {c['min_success_pct']}%"
         return None
     if t == "Required choice" and kind in ("game decision", "game dialogue choice") and \
-            norm(place(row)) == norm(c.get("event", "")) and norm(chosen(row)) != norm(c.get("option", "")):
+            norm(place(row)) == norm(c.get("event", "")) and norm(chosen(row)) != norm(strip_tags(c.get("option", ""))):
         return f'at "{place(row)}" chose "{chosen(row)}" instead of "{c["option"]}"'
     if t == "Priority" and kind == f"game {c.get('kind')}":
         done = re.sub(r"^completed:?\s*", "", row["detail"].split(" | ")[0])

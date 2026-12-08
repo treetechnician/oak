@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""gov - command-line tool for the Governance core G0.4.0 (Star Trek Command module).
+"""gov - command-line tool for the Governance core G0.5.1 (Star Trek Command module).
 
 Every signature asks for the signer's account name and password; the governance service checks both, and the
 signer's role, before anything is recorded.
 
-  gov orders                    list captain's orders and their state
+  gov orders                    list Starfleet orders and their state
   gov request                   Data Owner: request a new order (asks each detail in turn)
   gov rescind CC-2026-001       Data Owner: request that an order in force be rescinded
   gov approve CC-2026-001       Quality: approve a request
@@ -63,6 +63,15 @@ def sign(role):
     return signer, password
 
 
+def warned(warning):
+    """Show a trail coverage warning before signing (G0.5.1). True to go on: always when there is no warning."""
+    if not warning:
+        return True
+    print(f"\nWARNING: {warning}.")
+    print("If you go on, the warning is recorded with your signature.")
+    return input("Go on anyway? (yes/no): ").strip().lower() in ("y", "yes")
+
+
 def report(r):
     res = r.get("result")
     if res == "ok":
@@ -78,7 +87,7 @@ def report(r):
 
 
 def show_orders(r):
-    print(f"{r.get('module', 'Star Trek Command')} - captain's orders")
+    print(f"{r.get('module', 'Star Trek Command')} - Starfleet orders")
     orders = r.get("orders", [])
     if not orders:
         print("  (none yet)")
@@ -95,7 +104,7 @@ def show_orders(r):
 
 
 def build_request(labs):
-    print("Star Trek Command - request a captain's order (Data Owner)\n")
+    print("Star Trek Command - request a Starfleet order (Data Owner)\n")
     lab = labs[0] if len(labs) == 1 else prompt("Lab system", labs)
     print(f"Lab system: {lab}\n\nOrder type:")
     kind = prompt("Type", list(TYPES))
@@ -157,6 +166,9 @@ def main(argv):
             return 0
         if cmd == "request":
             req = build_request(ask({"cmd": "orders"}).get("labs", []))
+            if not warned(ask({"cmd": "coverage", "type": req["type"], "clauses": req["clauses"]}).get("warning")):
+                print("\nCancelled. Nothing was recorded.")
+                return 1
             req["signer"], req["password"] = sign("Data Owner")
             return report(ask(req))
         if cmd == "release":
@@ -172,6 +184,12 @@ def main(argv):
             oid = argv[2].upper()
             role = {"rescind": "Data Owner", "approve": "Quality", "reject": "Quality", "ack": "Captain"}[cmd]
             req = {"cmd": "acknowledge" if cmd == "ack" else cmd, "order_id": oid}
+            o = next((x for x in ask({"cmd": "orders"}).get("orders", []) if x["id"] == oid), None)
+            if o:
+                print(f"{oid}: {o['text']}")
+            if cmd == "approve" and o and not warned(o.get("trail_warning")):
+                print("\nCancelled. Nothing was recorded.")
+                return 1
             if cmd != "ack":
                 req["reason"] = prompt("Reason")
             req["signer"], req["password"] = sign(role)

@@ -2,9 +2,9 @@
 
 *Philip Thompson · December 2026*
 
-> **Now working (7 December 2026): real-time change control, with the first live ALL STOP.** Approved captain's orders reach a Starfleet Command panel beside the game, where status lights show each order's state. In the first live test a captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds after the choice, until Quality released it with a signature. Next target: under 60 seconds. [One-page report](governance/stage7-allstop.pdf) · [Design plan](governance/design-plan.md) · [Decisions and findings](governance/DECISIONS.md)
+> **Now working (7 December 2026): real-time change control. Deviations found in minutes, not months.** Today a deviation waits for the periodic audit trail review. Approved Starfleet orders reach a panel beside the game, where status lights show each order's state. The existing AI audit trail review words what the captain did; the reconciler checks every decision against the orders and records a cited verdict, a proposed severity and any gaps it can't see, for Quality to confirm. Stopping the game is one possible response: in the first live test a prohibited choice froze the game 122 seconds later, until Quality released it with a signature. Next target: under 60 seconds. [One-page report](governance/stage7-allstop.pdf) · [Design plan](governance/design-plan.md) · [Decisions and findings](governance/DECISIONS.md)
 >
-> **Next steps, in order:** (1) get breach-to-stop under 60 seconds; (2) warn before approval when an order names a choice the game trail has never recorded; (3) close the trail's blind spots ("Abandon.", crew report answers); (4) stage 8, the real run: one order of each type, every verdict confirmed by Quality, and the performance report printed.
+> **Next steps, in order:** (1) get breach-to-verdict under 60 seconds; (2) close the game trail's blind spots ("Abandon.", crew report answers); (3) stage 8, the real run: one order of each type, every verdict confirmed by Quality, and the performance report printed. *Done 8 December: a warning before anyone signs an order the trail can't check.*
 
 **Part 11-style audit trails, designed in-house where the vendor provided none, built at home and verified by challenge testing.**
 

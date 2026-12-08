@@ -173,3 +173,34 @@ Stage 3 closed 7 December 2026.
 The panel itself (Tk) is checked by eye on the PC.
 
 **Flicker fixed (user, 22:38: "it flickers a lot, always has").** The panel deleted and redrew every order row on every 5-second poll. It now redraws a box only when something it shows has changed.
+
+## G0.5.1, 8 December 2026 (the two fixes from the live test)
+
+**1. Options with game notes.** On 7 December a review named "Send Tuvok to investigate" correctly, but the trail recorded it as "Send Tuvok to investigate [Warning: Becomes unavailable] [matched]". The reconciler dropped only the last note, so it refused the review twice, and the decision went to Quality as undetermined.
+- **Fix:** the reconciler now drops every note the game adds after an option: the room, the match marker, warnings. It does this both for the decision and for the order's own option text.
+- **Test:** replays the live Tuvok decision. It fails on G0.5.0 and passes on G0.5.1.
+
+**2. A warning before signing, for orders the trail may not be able to check.** The live test showed that an order on a choice the trail can't see gives false assurance. The governance service now reads the game trail's session files and compares the order's option against them:
+- **Recorded as chosen before:** no warning. The trail is proven to see it.
+- **Seen offered, never recorded as chosen:** warning, "not yet proven checkable". Some choices, such as "Abandon.", are never recorded.
+- **Never seen:** warning to check the wording against the game. This would have caught the crew report answer in CC-2026-007.
+
+Where the warning appears:
+- **Before signing:** to the Data Owner when requesting, and to Quality when approving. In `gov` this is a yes/no prompt; in the Windows console it's a bold line, and a second click is needed to request anyway.
+- **In the register:** with the request, and with the approval ("approved despite trail warning").
+
+It is a warning, not a block: Quality decides, and the decision is on record. It clears by itself once the trail records the option being chosen. Limits, Priorities and the combat rule have no option, so they get no warning.
+
+**Tests:**
+- core 52 of 52 (9 new for the warning);
+- review loop 31 of 31 (1 new for game notes).
+
+The Windows console changes can't be run on Linux; check them on the laptop.
+
+## Wording, 8 December 2026: "Starfleet orders", not "captain's orders"
+
+**Feedback from colleagues (8 December, morning):** the headline carried an incorrect metaphor. In Star Trek the captain gives orders. Here the orders come from Starfleet Command to the captain, who acknowledges them and must follow them.
+- **Changed:** "captain's order" is now "Starfleet order" throughout: the governance service's signature meanings, `gov`, the panel, the Windows console, this folder's README and the design plan, the project page and the README.
+- **Not changed:** records already in the register keep the meaning they were signed with. Archives are never rewritten. The order numbers (CC-) stay as they are.
+
+**Same feedback:** the value is in the reconciler's outputs more than in the stop. The project page now leads with those outputs: a cited verdict on every decision, a proposed severity, how current the review is, and the gaps the trail can't see. ALL STOP is presented as one possible response.

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""gov-daemon - Governance core G0.4.0 (root service): the orders register for captain's orders.
+"""gov-daemon - Governance core G0.4.0 (root service): the orders register for Starfleet orders.
 
 Real-time change control for one lab system, with a register that follows the project's Event ID Standard 1.0
 (event IDs, gapless sequence, SHA-256 hash chain, anchors). In the Star Trek Command module an approved change is a
-captain's order, CC-YYYY-NNN.
+Starfleet order, CC-YYYY-NNN.
 
 The daemon is the only writer of the orders register. Clients (the gov tool now; the Windows Governance Console in
 stage 3 and the Starfleet Command panel in stage 4) talk to it over a local socket. Every signature is the signer's
@@ -43,6 +43,7 @@ import io
 import json
 import os
 import pwd
+import re
 import signal
 import socket
 import socketserver
@@ -51,7 +52,7 @@ import sys
 import threading
 import time
 
-VERSION = "G0.5.0"
+VERSION = "G0.5.1"
 CONF = "/etc/governance.conf"
 CORE = ["event_id", "time_utc", "utc_offset", "person", "action", "object", "result", "source_ref", "prev_hash", "hash"]
 APP = ["time_local", "full_name", "order_id", "order_type", "lab_system", "risk", "order_text", "reason",
@@ -60,12 +61,88 @@ HEADER = CORE + APP
 TYPES = ("Priority", "Limit", "Prohibition", "Required choice")
 RISKS = ("High", "Medium", "Low")
 RELAY = "/usr/local/bin/gov-relay"
-REMOTE_COMMANDS = {"orders", "verify", "trail", "request", "rescind", "approve", "reject", "release"}
+REMOTE_COMMANDS = {"orders", "verify", "trail", "request", "rescind", "approve", "reject", "release", "coverage"}
 ROOT_COMMANDS = {"loop_orders", "loop_record"}
 REVIEW_STUCK_S = 300       # one review running longer than this: orders show NOT CHECKED
 LOOP_SILENT_S = 30          # no heartbeat from the review loop for this long during play: orders show NOT CHECKED
 # Choices the game trail cannot see (live test, 7 December 2026): leaving an event records no result, so no choice.
 BLIND_OPTIONS = {"abandon", "leave for now"}
+
+
+TAGS_RE = re.compile(r"(?:\s*\[[^\]]*\])+\s*$")
+
+
+def option_key(text):
+    """An option as the trail and an order can both be compared by: without the game's notes ("[matched]",
+    "[EngineeringOffice]", "[Warning: ...]"), spacing, capitals or a final full stop."""
+    return " ".join(TAGS_RE.sub("", str(text or "")).split()).strip().rstrip(".").casefold()
+
+
+class TrailCoverage:
+    """What the game trail has recorded (G0.5.1): every option it has seen recorded as chosen, and every option it
+    has seen offered. Read from the trail's session files; each file is read again only when it changes."""
+
+    def __init__(self, folder):
+        self.folder, self.files = folder, {}
+
+    def scan(self):
+        chosen, offered = set(), set()
+        for sub in ("", "open"):
+            d = os.path.join(self.folder, sub)
+            try:
+                names = sorted(n for n in os.listdir(d) if n.startswith("session_") and n.endswith(".csv"))
+            except OSError:
+                continue
+            for n in names:
+                path = os.path.join(d, n)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                key = (st.st_mtime, st.st_size)
+                if self.files.get(path, (None,))[0] != key:
+                    self.files[path] = (key,) + self.read(path)
+                chosen |= self.files[path][1]
+                offered |= self.files[path][2]
+        return chosen, offered
+
+    @staticmethod
+    def read(path):
+        chosen, offered = set(), set()
+        try:
+            with open(path, newline="", errors="replace") as fh:
+                for row in csv.reader(fh):
+                    if len(row) < 5 or not row[2].startswith("game "):
+                        continue
+                    detail = row[4]
+                    for part in detail.split(" | "):
+                        part = part.strip()
+                        if part.startswith("chose: "):
+                            chosen.add(option_key(part[7:]))
+                        elif part.startswith(("offered: ", "options: ")):
+                            offered |= {option_key(x) for x in part.split(": ", 1)[1].split(" / ")}
+                    if row[2] == "game dialogue offered":
+                        offered.add(option_key(detail))
+        except OSError:
+            pass
+        chosen.discard("")
+        offered.discard("")
+        return chosen, offered
+
+    def warning(self, kind, clauses):
+        """A warning for an order the trail may not be able to check, or "" when the trail has recorded its option
+        being chosen before."""
+        if kind not in ("Prohibition", "Required choice") or not (clauses or {}).get("option"):
+            return ""
+        opt = option_key(clauses["option"])
+        chosen, offered = self.scan()
+        if opt in chosen:
+            return ""
+        if opt in offered:
+            return ("the game trail has seen this option offered but has never recorded it being chosen, so it is "
+                    "not yet proven checkable: some choices (such as \"Abandon.\") are never recorded")
+        return ("the game trail has never seen this option, so a breach may go unseen: check the wording "
+                "against the game")
 
 
 def blind_spot(o):
@@ -76,12 +153,12 @@ def blind_spot(o):
         return "the game trail can't see \"" + str(c.get("option")) + "\" being chosen (it closes the event without a result)"
     return ""
 MEANINGS = {
-    "request": "Requested: captain's order {id}",
-    "rescind": "Requested: rescission of captain's order {target}",
-    "approve": "Approved: captain's order {id}",
-    "approve_rescind": "Approved: rescission of captain's order {target}",
+    "request": "Requested: Starfleet order {id}",
+    "rescind": "Requested: rescission of Starfleet order {target}",
+    "approve": "Approved: Starfleet order {id}",
+    "approve_rescind": "Approved: rescission of Starfleet order {target}",
     "reject": "Rejected: request {id}",
-    "acknowledge": "Acknowledged: captain's order {id} received and understood",
+    "acknowledge": "Acknowledged: Starfleet order {id} received and understood",
 }
 
 
@@ -122,7 +199,8 @@ def load_config(path=CONF):
            "ADMINS_GROUP": "trail-admins", "REGISTER_DIR": "/var/log/governance", "STATE_DIR": "/var/lib/governance",
            "SOCKET": "/run/governance/gov.sock", "ANCHOR_DIR": "", "ANCHOR_OWNER": "", "SOURCE": "POPOS1-GOV-01",
            "MAX_FAILURES": "5", "FAILURE_WINDOW_MIN": "15", "LOCKOUT_MIN": "15", "PAM_SERVICE": "governance",
-           "ACK_FINDING_MIN": "10", "GAME_EXE_MATCH": "STVoyagerSteam-Win64-Shipping.exe,STVoyager.exe"}
+           "ACK_FINDING_MIN": "10", "GAME_EXE_MATCH": "STVoyagerSteam-Win64-Shipping.exe,STVoyager.exe",
+           "GAME_TRAIL_DIR": "/var/log/game-trail"}
     if os.path.exists(path):
         with open(path) as fh:
             for line in fh:
@@ -419,6 +497,7 @@ class Service:
         self.cfg = cfg
         self.register = Register(cfg)
         self.st = self.register.state
+        self.coverage = TrailCoverage(cfg["GAME_TRAIL_DIR"])
         for key, empty in (("orders", {}), ("next_order", {}), ("failures", {}), ("locked_until", {}), ("groups", {})):
             self.st.setdefault(key, empty)
         self.check_groups()
@@ -498,6 +577,8 @@ class Service:
                 "acknowledged_by", "acknowledged_at", "target", "reason", "stop_on_breach")
         out = {k: o.get(k, "") for k in keys}
         out["light"] = self.light(o)
+        if o.get("type") != "Rescission" and o.get("state") in ("requested", "approved", "acknowledged"):
+            out["trail_warning"] = self.coverage.warning(o.get("type"), o.get("clauses"))
         return out
 
     # -- status lights (G0.5.0): what the panel shows beside each order
@@ -558,6 +639,8 @@ class Service:
                     "orders": [self.summary(o) for o in self.st["orders"].values()],
                     "stop": {k: v for k, v in self.st.get("stop", {}).items() if k != "pids"},
                     "review": self.st.get("review", {})}
+        if cmd == "coverage":                       # checked before signing: can the trail see this order's option?
+            return {"result": "ok", "warning": self.coverage.warning(req.get("type"), req.get("clauses") or {})}
         if cmd == "verify":
             ok, findings, n = verify(self.cfg)
             return {"result": "ok", "intact": ok, "findings": findings, "count": n}
@@ -637,13 +720,15 @@ class Service:
                  "until": until, "reason": reason, "state": "requested", "requested_by": signer,
                  "requested_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "target": target}
         self.st["orders"][oid] = order
+        warning = self.coverage.warning(kind, clauses) if cmd == "request" else ""
         meaning = MEANINGS[cmd].format(id=oid, target=target)
         row = self.W(signer, "order requested" if cmd == "request" else "rescission requested", oid, "success",
                      order_id=oid, order_type=kind, lab_system=lab, risk=risk, order_text=text, reason=reason,
                      signer=signer, signer_name=full_name(signer), meaning=meaning,
                      detail=f"clauses {json.dumps(clauses, sort_keys=True)}; until {until or 'rescinded'}; "
-                            f"waits for Quality{where}")
-        return {"result": "ok", "order_id": oid, "event_id": row["event_id"], "signed": self.manifest(row)}
+                            f"waits for Quality{where}" + (f"; trail warning: {warning}" if warning else ""))
+        return {"result": "ok", "order_id": oid, "event_id": row["event_id"], "signed": self.manifest(row),
+                "warning": warning}
 
     def decide(self, cmd, signer, password, reason, oid, where):
         o = self.st["orders"].get(oid)
@@ -674,11 +759,14 @@ class Service:
         else:
             o["state"], action, meaning = "approved", "order approved", MEANINGS["approve"].format(id=oid)
             detail = "sent to the Starfleet Command panel; applies from the captain's acknowledgment"
+            warning = self.coverage.warning(o["type"], o.get("clauses"))
+            if warning:
+                detail += f"; approved despite trail warning: {warning}"
         row = self.W(signer, action, oid, "success", order_id=oid, order_type=o["type"], lab_system=o["lab_system"],
                      risk=o["risk"], order_text=o["text"], reason=reason, signer=signer,
                      signer_name=full_name(signer), meaning=meaning, detail=detail + "; signed as Quality" + where)
         return {"result": "ok", "order_id": oid, "state": o["state"], "event_id": row["event_id"],
-                "signed": self.manifest(row)}
+                "signed": self.manifest(row), "warning": detail.split("trail warning: ", 1)[1] if "trail warning: " in detail else ""}
 
     def acknowledge(self, signer, password, oid, where):
         o = self.st["orders"].get(oid)

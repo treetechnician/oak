@@ -64,7 +64,7 @@ def fake_view_export(cmd, **k):
     return type("R", (), {"stdout": "", "stderr": "", "returncode": 0})
 
 summ = load(os.path.join(ROOT, "ai-review-summarizer", "summarize.py"), "summarize")
-MODE = {"bad": False, "noscope": False}
+MODE = {"bad": False, "noscope": False, "notes": False}
 def fake_summarizer(cmd, **k):
     """Runs the real summarizer, with a stand-in model that words each fact (or leaves one out when MODE bad)."""
     def model(prompt, cpu=False):
@@ -75,6 +75,8 @@ def fake_summarizer(cmd, **k):
                 lines.append(f"- {m.group(1)}{' ' + m.group(2) if m.group(2) else ''} [{m.group(3)}]")
         if MODE["bad"]:
             lines = lines[:-1]
+        if MODE["notes"]:                       # as qwen did live: the option named without the game's notes
+            lines = [re.sub(r"(?: \[(?!POPOS)[^\]]*\])+", "", l) for l in lines]
         if MODE["noscope"]:                     # as qwen did live for one-decision windows: one statement for both facts
             lines = lines[1:]
         return "\n".join(lines), {"model": "stand-in", "prompt_eval_count": 1, "eval_count": 1}
@@ -169,6 +171,16 @@ loop.step()
 new = svc.register.rows()[before:]
 check("a one-decision window whose draft keeps the Scope statement is used too", any(r["action"] == "review used" for r in new),
       [r["detail"] for r in new])
+
+# an option carrying game notes (7 December live test): the review names it without "[Warning: ...]" and must be used
+MODE["notes"] = True
+ROWS.append((ts(42, 0), "game dialogue choice", "bridge | chose: Send Tuvok to investigate [Warning: Becomes unavailable] [matched] | offered: Send Tuvok to investigate [Warning: Becomes unavailable] / No - We need all hands on deck"))
+before = len(svc.register.rows())
+loop.step()
+new = svc.register.rows()[before:]
+check("an option with game notes, named without them, is used", any(r["action"] == "review used" for r in new),
+      [r["detail"] for r in new])
+MODE["notes"] = False
 ok, findings, n = d.verify(cfg)
 check(f"register verifies intact ({n} records)", ok, findings)
 shutil.rmtree(tmp)

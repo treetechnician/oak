@@ -1,6 +1,6 @@
 # Governance core G0.4.0 (stages 2 to 4, and the review loop with ALL STOP)
 
-The Linux side of real-time change control: the **orders register** for captain's orders, the **electronic signatures** that make them, and the `gov` command-line tool. The Windows Governance Console (stage 3) and the Starfleet Command panel (stage 4) will talk to the same service. Design: [design-plan.md](design-plan.md).
+The Linux side of real-time change control: the **orders register** for Starfleet orders, the **electronic signatures** that make them, and the `gov` command-line tool. The Windows Governance Console (stage 3) and the Starfleet Command panel (stage 4) will talk to the same service. Design: [design-plan.md](design-plan.md).
 
 | Role | Group | May |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Rules the service enforces:
 ## Use
 
 ```
-gov orders                    list captain's orders and their state
+gov orders                    list Starfleet orders and their state
 gov request                   Data Owner: request a new order
 gov approve CC-2026-001       Quality: approve (gov reject to reject)
 gov ack CC-2026-001           Captain: acknowledge
@@ -64,7 +64,7 @@ Safety: this opens a door for prototyping. `sudo bash remote-setup.sh --remove` 
 
 ## Starfleet Command panel (stage 4)
 
-A small window beside the game, `starfleet-panel`. It shows new captain's orders waiting for acknowledgment and the orders in force.
+A small window beside the game, `starfleet-panel`. It shows new Starfleet orders waiting for acknowledgment and the orders in force.
 - **A new order** brings the panel to the front with a desktop notification: "Captain, Starfleet Command orders: …".
 - **To acknowledge,** the captain presses **Acknowledge...** and enters their own password. The order applies from that moment.
 - **Game starts are held** while an order waits (Game Access Control 0.5.0), and the hold is recorded. Every allowed start opens the panel.
@@ -85,6 +85,10 @@ Each order on the panel has a light. The light always comes with a symbol and a 
 | Grey | ○ NOT CHECKABLE | The game trail can't see this choice ("Abandon.", "Leave for now."). |
 
 **Green means "checked", never just "no news".** While decisions wait for review the light stays amber, and a silent loop turns it amber too. The most urgent lights sort to the top. The review loop sends the service a heartbeat every 10 s with the number of decisions waiting.
+
+### Trail warning before signing (G0.5.1)
+
+When an order names an option (a Prohibition or a Required choice), the governance service checks it against the game trail before anyone signs. If the trail has never recorded that option being chosen, or has never seen it at all, the Data Owner and Quality see a warning first. If they sign anyway, the warning is recorded with the signature. This stops an order nobody can check from being approved without anyone noticing.
 
 ## The review loop and ALL STOP (G0.4.0)
 
@@ -140,4 +144,4 @@ The same checks are then repeated by hand on the installed system with real acco
 
 `sudo bash uninstall.sh` removes the programs and keeps the register, state, anchors, groups and accounts.
 
-*Home prototype: a video game stands in for a lab system, and captain's orders for approved changes. Nothing touches the work instrument.*
+*Home prototype: a video game stands in for a lab system, and Starfleet orders for approved changes. Nothing touches the work instrument.*

@@ -180,7 +180,7 @@
   .rt-limits { border-left:4px solid var(--ink); padding:4px 0 4px 12px; font-size:15px; }
   @media (max-width: 900px) { .rt-head, .rt-shots { grid-template-columns:1fr; } .stages { grid-template-columns:repeat(4, 1fr); } .rt-flow { grid-template-columns:repeat(3, 1fr); } }
   @media (max-width: 560px) { .stages, .rt-flow { grid-template-columns:repeat(2, 1fr); } }
-  .rt-next { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; counter-reset:nx; }
+  .rt-next { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; counter-reset:nx; }
   .rt-next div { background:#fff; border:1.5px solid var(--ink); border-radius:12px; padding:14px 14px 12px; position:relative; }
   .rt-next div::before { counter-increment:nx; content:counter(nx); position:absolute; top:-11px; left:12px; background:var(--ink); color:#fff;
                          font-weight:800; font-size:12px; border-radius:999px; width:22px; height:22px; display:grid; place-items:center; }
@@ -188,6 +188,10 @@
   .rt-next em { display:block; font-style:normal; font-size:12px; font-weight:700; margin-top:6px; }
   @media (max-width: 900px) { .rt-next { grid-template-columns:1fr 1fr; } }
   @media (max-width: 560px) { .rt-next { grid-template-columns:1fr; } }
+  .rt-out { display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; margin-top:12px; }
+  .rt-out div { border-left:3px solid var(--ink); padding:2px 0 2px 10px; }
+  .rt-out b { display:block; font-size:15px; } .rt-out span { font-size:13px; color:var(--muted); }
+  @media (max-width: 560px) { .rt-out { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -201,7 +205,7 @@
       <p class="by">Philip Thompson</p>
       <p class="problem">The FDA's Part 11 calls for a secure, time-stamped audit trail on regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
       <p class="answer">I designed one in-house, built and tested it at home, then prototyped what comes next.</p>
-      <a class="nextfeat" href="#real-time"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: the first live ALL STOP</b><span class="ns">A captain's order was broken in play. The AI audit trail review caught it, the reconciler matched it to the order, and the game froze 122 seconds later, until Quality released it with a signature. Next target: under 60 seconds. See the next steps &darr;</span></a>
+      <a class="nextfeat" href="#real-time"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: deviations found in minutes, not months</b><span class="ns">Today a deviation waits for the periodic audit trail review, months later. Here the AI audit trail review and the reconciler check every action against the approved changes, and Quality gets a cited verdict in about two minutes. See the next steps &darr;</span></a>
     </div>
     <div class="op-r">
       <p class="eyebrow">What comes next</p>
@@ -225,22 +229,27 @@
     <div class="rt-head">
       <div>
         <p class="eyebrow">Real-time change control · Governance Console and Starfleet Command panel</p>
-        <h2 class="lead">A captain's order was broken in play. The AI audit trail review caught it, and the game froze until Quality released it.</h2>
-        <p class="muted" style="margin-top:8px">A video game stands in for a lab system: approved changes become captain's orders, and the existing AI review, not a hard-coded rule, has to notice a breach. How fast that loop can be is the challenge.</p>
+        <h2 class="lead">Months, down to minutes: every action checked against the approved changes, with the evidence cited.</h2>
+        <p class="muted" style="margin-top:8px">A video game stands in for a lab system, and approved changes become Starfleet orders to the captain. The existing AI audit trail review words what happened; the reconciler checks each decision against the orders and records what it found. Stopping the game is one possible response, shown live on 7 December; recording the breach for Quality is the everyday one.</p>
+        <div class="rt-out">
+          <div><b>A verdict on every decision</b><span>Complied, broken, or undetermined and sent to Quality, each citing the event IDs behind it.</span></div>
+          <div><b>A proposed severity</b><span>From the order's risk class, the harm done and repeats; Quality confirms it.</span></div>
+          <div><b>How current the review is</b><span>How far the review runs behind real time, recorded with every window.</span></div>
+          <div><b>The gaps it can't see</b><span>Choices the trail never records are found and flagged, so no order gives false assurance.</span></div>
+        </div>
       </div>
       <div class="rt-num">
         <div class="big">122 s</div>
-        <b>from the prohibited choice to ALL STOP</b>
+        <b>from the prohibited choice to the verdict, and ALL STOP</b>
         <span>Target: under 60 s. Not met yet.</span>
         <div class="rt-bar"><div class="q"><span>queue 37 s</span></div><div class="ai">AI review 85 s</div></div>
         <span style="font-size:12px">Reconciler 0.0 s · model on the processor (the game needs the graphics card)</span>
       </div>
     </div>
 
-    <p class="eyebrow" style="margin-top:6px">Next steps, in order</p>
+    <p class="eyebrow" style="margin-top:6px">Next steps, in order · done 8 December: a warning before anyone signs an order the trail can't check</p>
     <div class="rt-next">
       <div><b>Get under 60 seconds</b><span>Review one decision at a time, shorten the model's answer, or move the review to the graphics card at lower game settings (3.6 s per review there in stage 1).</span><em>Done when: the median breach-to-stop time is 60 s or less</em></div>
-      <div><b>Catch unchecked orders before approval</b><span>Warn the Data Owner and Quality when an order names a choice the game trail has never recorded, so an order nobody can check is never signed.</span><em>Done when: the warning shows on request and approval</em></div>
       <div><b>Close the trail's blind spots</b><span>A probe session for "Abandon.", crew report answers and results logged without the choice; then fix the wording check for options carrying game notes.</span><em>Done when: those choices are recorded and reviewed</em></div>
       <div><b>Stage 8: the real run</b><span>One order of each type, a full session played, every verdict confirmed by Quality, and the performance report printed: latency, coverage, game impact.</span><em>Done when: the report meets every target</em></div>
     </div>
@@ -267,7 +276,7 @@
     </div>
 
     <div class="rt-shots">
-      <a href="screenshots/real-time/24-panel-beside-game.png"><img src="screenshots/real-time/24-panel-beside-game.png" alt="The Starfleet Command panel beside the paused game, listing the captain's orders in force, with an acknowledgment dialog asking for the captain's password"><p class="cap"><b>The captain acknowledges an order beside the game</b> with a password; it applies from that moment. This order ("Abandon.") was later rescinded: the testing showed the trail can't see that choice.</p></a>
+      <a href="screenshots/real-time/24-panel-beside-game.png"><img src="screenshots/real-time/24-panel-beside-game.png" alt="The Starfleet Command panel beside the paused game, listing the Starfleet orders in force, with an acknowledgment dialog asking for the captain's password"><p class="cap"><b>The captain acknowledges an order beside the game</b> with a password; it applies from that moment. This order ("Abandon.") was later rescinded: the testing showed the trail can't see that choice.</p></a>
       <a href="screenshots/real-time/25-console-quality-approves.png"><img src="screenshots/real-time/25-console-quality-approves.png" alt="The Windows Governance Console: Quality signs an approval over SSH, recorded with event ID POPOS1-GOV-01-000000000041; Data Owner buttons are greyed out for this account"><p class="cap"><b>Quality approves from Windows,</b> over SSH to the Linux PC. The signature is recorded with an event ID, and the Data Owner's buttons are greyed out for this account.</p></a>
     </div>
 
