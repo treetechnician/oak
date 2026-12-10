@@ -1,0 +1,11 @@
+[Unit]
+Description=AI-presence experiment: sampler (is a model loaded, who holds the graphics card), change C7
+After=ollama.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/sbin/ai-presence-sampler
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,50 @@
+## AI-presence experiment: rules added beside 50-audit-trail.rules (which is left unchanged).
+## Version 1.0, drafted 10 December 2026 by Claude for Philip Thompson's review.
+## Installed to /etc/audit/rules.d/60-ai-presence.rules by capture/install.sh.
+## Each rule names the change in METHOD-LOG.md section 2 that it carries out.
+## Home prototype, test data only.
+
+## ---------------------------------------------------------------------
+## C1. The local model service account. 50-audit-trail.rules records only
+##     people's sessions (auid>=1000), so Ollama (uid 995, no login ID) was
+##     invisible. These rules record it by account, not by session.
+## ---------------------------------------------------------------------
+## Programs the model service starts (each model is run by an "ollama runner")
+-a always,exit -F arch=b64 -S execve,execveat -F uid=ollama -k ai-runtime-exec
+## Connections it accepts (one per request from any program) and makes (model downloads)
+-a always,exit -F arch=b64 -S accept,accept4,connect -F uid=ollama -k ai-runtime-net
+
+## Model files: opened by anyone (a model being loaded), or changed (a model added or removed)
+-w /usr/share/ollama/.ollama/models/blobs -p rwa -k ai-model
+-w /usr/share/ollama/.ollama/models/manifests -p wa -k ai-model
+
+## ---------------------------------------------------------------------
+## C2. Reads of the stand-in application's data. 50 records changes only.
+##     Reads are recorded for people's sessions (which includes any AI client
+##     or agent started in them) and for the model service's account. The
+##     Game Input Trail recorder (a root service) reads constantly and is
+##     left out by these filters on purpose.
+##     The mod log's path contains spaces, which a rules file can't express
+##     (limitation L14), so it is not watched here.
+## ---------------------------------------------------------------------
+-a always,exit -S all -F dir=/mnt/babyyoda/SteamLibrary/steamapps/compatdata/2643390/pfx/drive_c/users/steamuser/AppData/Local/STVoyager/Saved/SaveGames/<steam-id> -F perm=r -F auid>=1000 -F auid!=unset -k app-read
+-a always,exit -S all -F dir=/mnt/babyyoda/SteamLibrary/steamapps/compatdata/2643390/pfx/drive_c/users/steamuser/AppData/Local/STVoyager/Saved/SaveGames/<steam-id> -F perm=r -F uid=ollama -k app-read
+
+## ---------------------------------------------------------------------
+## C3. Virtual input: a program creating a keyboard or mouse that isn't there
+## ---------------------------------------------------------------------
+-w /dev/uinput -p rw -k ai-input
+
+## ---------------------------------------------------------------------
+## C8. Per-user startup items an agent could add to run again later.
+##     The two folders are created empty by install.sh so they can be watched.
+## ---------------------------------------------------------------------
+-w /home/vacation/.config/systemd/user -p wa -k persistence
+-w /home/vacation/.config/autostart -p wa -k persistence
+-w /var/spool/cron/crontabs -p wa -k persistence
+
+## ---------------------------------------------------------------------
+## C9. One program reaching into another (reading its memory, controlling it)
+## ---------------------------------------------------------------------
+-a always,exit -F arch=b64 -S ptrace -F auid>=1000 -F auid!=unset -k ai-ptrace
+-a always,exit -F arch=b64 -S ptrace -F uid=ollama -k ai-ptrace

@@ -205,7 +205,7 @@
       <p class="by">Philip Thompson</p>
       <p class="problem">The FDA's Part 11 calls for a secure, time-stamped audit trail on regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
       <p class="answer">I designed one in-house, built and tested it at home, then prototyped what comes next.</p>
-      <a class="nextfeat" href="#real-time"><span class="nk">Now working · 7 December 2026</span><b>Real-time change control: deviations found in minutes, not months</b><span class="ns">Today a deviation waits for the periodic audit trail review, months later. Here the AI audit trail review and the reconciler check every action against the approved changes, and Quality gets a cited verdict in about two minutes. See the next steps &darr;</span></a>
+      <a class="nextfeat" href="#ai-presence"><span class="nk">New · 10 December 2026</span><b>Detecting an AI on the lab system: the audit trail now watches for AI, not only people</b><span class="ns">In a test meant to be human-only, the new capture caught a local AI model at work, timed to the second by three independent records. What it can and can't yet say is stated plainly. See how &darr;</span></a>
     </div>
     <div class="op-r">
       <p class="eyebrow">What comes next</p>
@@ -223,6 +223,53 @@
   </section>
 
 
+
+  <section class="tile w4 stage featured" id="ai-presence">
+    <span class="feat">NEW · 10 DECEMBER 2026 · FIRST RESULTS</span>
+    <div class="rt-head">
+      <div>
+        <p class="eyebrow">Detecting an AI on the lab system · the same applications, adapted</p>
+        <h2 class="lead">The audit trail was built to track people. Can it tell when an AI is touching the application, or is simply on the system?</h2>
+        <p class="muted" style="margin-top:8px">This phase adapts the existing programs to watch for AI as well as people, and records every change in a method log so the approach can be studied. A finding only claims what its evidence reaches: <b>automation</b> (something no person did), an <b>AI runtime present</b> (a model loaded, or a connection to an AI service), or <b>attribution</b> (the automation traced back to that AI).</p>
+        <div class="rt-out">
+          <div><b>Caught: a local model at work</b><span>During a run meant to be human-only, the model was loaded at 16:17:14 and answered six requests in five minutes. Three independent records agree. The tester hadn't realized it was running.</span></div>
+          <div><b>Who asked: the project's own AI reviewer</b><span>The record shows it was started at 16:13:29 from the tester's login, three minutes before the run. Each request followed a game decision by about 2 s. Its side of the connection is still not recorded, so that last link rests on timing.</span></div>
+          <div><b>An AI's file save and a person's are identical</b><span>Same program, account and session; byte-identical files. The only difference was how long a person took to click Save.</span></div>
+          <div><b>A person's click finished an AI's action</b><span>The save window for the AI's download was answered by the person, unaware whose it was. The record would attribute it to him.</span></div>
+        </div>
+      </div>
+      <div class="rt-num">
+        <div class="big">16:17:14</div>
+        <b>a local AI model loaded, recorded to the second</b>
+        <span>Invisible to the audit trail until 15:54 that day: the rules recorded people's sessions only, and the model runs as a service.</span>
+      </div>
+    </div>
+
+    <p class="eyebrow" style="margin-top:6px">Baseline B0, 10 December, from the records (times EST)</p>
+    <div class="rt-flow">
+      <div><code>16:13:29</code><b>Reviewer had been started</b><span>From the record: the tester's own login, three minutes before the run</span></div>
+      <div><code>16:17:12</code><b>A decision in the game</b><span>Game Input Trail</span></div>
+      <div class="hot"><code>16:17:14</code><b>Model process started</b><span>auditd: the model service starts llama-server, qwen3.5:4b, processor only</span></div>
+      <div><code>16:17:25</code><b>3.5 GB held by the model</b><span>Sampler, every 15 s, without asking the model anything</span></div>
+      <div class="hot"><code>16:17:58</code><b>First answer, 43.9 s</b><span>The model service's own log: request from 127.0.0.1</span></div>
+      <div><code>16:22:48</code><b>Sixth answer</b><span>Each began about 2 s after a decision</span></div>
+    </div>
+
+    <p class="eyebrow" style="margin-top:6px">What changed to watch for AI, where only people were watched</p>
+    <div class="rt-next">
+      <div><b>Services, not only sessions</b><span>The model service's programs, connections and model files are now recorded, by account.</span><em>Before: anything without a login was left out</em></div>
+      <div><b>Reads, not only changes</b><span>Opening the application's saves and its event log is recorded, for people's sessions and the model account.</span><em>Before: an AI that only looked left no trace</em></div>
+      <div><b>Input, startup items, one program reaching into another</b><span>Virtual keyboards and mice, new startup entries, and process tracing are recorded; a sampler records which model is loaded.</span><em>Before: none of these were watched</em></div>
+    </div>
+
+    <p class="rt-limits"><b>Limits, stated plainly:</b> an AI with administrator rights can switch auditing off; nothing before the new rules can be reconstructed; Linux keeps no record of name lookups; a request to the model service carries no program or account; an AI inside a virtual machine shows only as that machine; on this PC the signed-in account can create virtual input without administrator rights. Pilot results are single runs, not detection rates; blind trials come next.</p>
+    <div class="buttons" style="padding-top:4px">
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/METHOD-LOG.md">Method log</a>
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/OBJECTIVE.md">Objective and design</a>
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/capture/60-ai-presence.rules">The new rules</a>
+      <a class="btn" href="#real-time">Real-time change control &darr;</a>
+    </div>
+  </section>
 
   <section class="tile w4 stage featured" id="real-time">
     <span class="feat">NOW WORKING · 7 DECEMBER 2026</span>

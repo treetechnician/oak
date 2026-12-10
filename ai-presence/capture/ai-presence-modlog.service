@@ -1,0 +1,14 @@
+[Unit]
+Description=AI-presence experiment: audit read rules for the game's mod log (path with spaces)
+After=auditd.service
+Requires=auditd.service
+RequiresMountsFor=/mnt/babyyoda
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ai-presence-modlog
+ExecStop=/usr/local/sbin/ai-presence-modlog --remove
+
+[Install]
+WantedBy=multi-user.target
