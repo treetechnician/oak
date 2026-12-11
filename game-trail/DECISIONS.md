@@ -322,3 +322,23 @@ From the governance design plan (draft 3): reviews and verdicts must cite the ex
 
   10 of 10 passed.
 
+
+## Build 0.4.0: noticing software-made input (10 December 2026, AI-presence change C4)
+
+From the AI-presence experiment (`ai-presence/METHOD-LOG.md`, pilot P2c, 19:23). Subject C's one-key virtual keyboard was recorded by the audit trail (`/dev/uinput` opened) but not by this trail. The code showed two causes:
+1. a device counted as a keyboard only with the A and Z keys, and anything else was dropped without a record;
+2. new devices were looked for every 2 s, and C's existed for about 1.5 s.
+
+- **No device is dropped silently.** Any device with keys or buttons that isn't a full keyboard, mouse or controller is now **other input** (with its keys named) and is read. A device with no keys or buttons at all is noted once as "not read".
+- **Virtual or physical.** Each device is marked from where the kernel places it (`/sys/devices/virtual/...` for software-made devices such as uinput), which a program can't choose, unlike its name and IDs.
+- **Faster device check:** about every 0.5 s (every loop), instead of every 2 s.
+- **"Decision without physical input".** A game decision or dialogue choice with no physical key press or click from 6 s before to 1 s after it (the game logs whole seconds) is flagged, with when the last physical and the last virtual input happened. Input injected through the display (X11 XTEST) makes no device at all, so this flag is the only place it can show.
+  - Only times are kept for this, not keys. It works during a pause without recording what was pressed.
+- **Tests:**
+  - `python3 test/test_ai_presence.py`: 9 checks, including subject C's device and the decision window;
+  - `python3 test/test_ids.py`: unchanged, 10 of 10.
+
+  All passed in Claude's workspace (no real input devices there).
+- **To be shown live:** a virtual device marked VIRTUAL on a real system, and a flag for a decision made without physical input.
+
+**0.4.1 (10 December 2026, 19:50): wording fix found live in trial p3d.** The flag fired correctly on a decision made by a virtual mouse alone. But it described the virtual click as "-0.3 s before": the click came 0.3 s *after* the whole second the game logged. Such input is now described as "0.3 s after the logged second (the game logs whole seconds)". The test for it gives 10 of 10 in `test/test_ai_presence.py`; `test/test_ids.py` is unchanged, 10 of 10.

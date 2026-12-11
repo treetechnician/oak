@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""game-trail-recorder - Game Input Trail 0.3.0.
+"""game-trail-recorder - Game Input Trail 0.4.1.
 
 Records a session while one chosen game is running:
   * input as activity bursts (inputs grouped between pauses): clicks, scrolls and controller buttons by
@@ -18,6 +18,19 @@ line and a dated anchor copy of the manifest, like the audit trail project.
 Event IDs (0.3.0): every row carries an event ID under the project's Event ID Standard 1.0 (source POPOS1-GIT-01),
 numbered without gaps across sessions, with a SHA-256 hash chain (prev_hash, hash) so a changed, removed or reordered
 row is detected (game-trail-view --verify). The sequence and last fingerprint are kept in STATE_DIR.
+
+AI-presence changes (0.4.0, change C4 of the AI-presence experiment, 10 December 2026):
+  * every input device that appears is recorded, never filtered out silently: a device with any keys or buttons
+    that isn't a full keyboard, mouse or controller is now "other input" and is read too (0.3.0 ignored it without a
+    record, which hid subject C's one-key virtual keyboard in pilot P2c);
+  * each device is marked "virtual" (made by software, e.g. through /dev/uinput) or "physical", from where the
+    kernel places it (/sys/devices/virtual/...), which software can't choose;
+  * new devices are looked for about every half second instead of every 2 s (C's keyboard existed about 1.5 s);
+  * "decision without physical input": a game decision or dialogue choice with no physical key press or click from
+    DECISION_LOOKBACK_S seconds before it to 1 s after it (the game logs whole seconds) is flagged, with when the
+    last physical and last virtual input happened. Input injected through the display (X11 XTEST) creates no device
+    at all, so this flag is the only place it can show. Only times are tracked for this, not keys, so it works
+    while recording is paused too, without recording what was pressed.
 
 Pressing the pause key (Scroll Lock by default) pauses and resumes recording of keys and buttons.
 Settings: /etc/game-trail.conf
@@ -41,10 +54,11 @@ import collections
 import evdev
 from evdev import ecodes
 
-VERSION = "0.3.0"
+VERSION = "0.4.1"
 CONF = "/etc/game-trail.conf"
 GRACE_S = 10        # the game must be gone this long before a session closes (Proton restarts processes)
-POLL_S = 2          # how often to look for the game, new devices and new saves
+POLL_S = 2          # how often to look for the game and new saves (devices: every loop, about 0.5 s, since 0.4.0)
+DECISION_LOOKBACK_S = 6   # 0.4.0: a decision with no physical input this long before it is flagged
 HEADER = ["time_utc", "elapsed_s", "event", "device", "detail", "event_id", "prev_hash", "hash"]
 CHAINED = ["time_utc", "elapsed_s", "event", "device", "detail", "event_id", "prev_hash"]   # what each hash covers
 SETTLE_S = 1.5      # a save file must be unchanged this long before it is fingerprinted (it may still be writing)
@@ -131,7 +145,26 @@ def kind(dev):
         return "gamepad"
     if keys & set(range(ecodes.BTN_JOYSTICK, ecodes.BTN_JOYSTICK + 16)):
         return "joystick or wheel"
+    if keys:                                    # 0.4.0: any other device with keys or buttons is read, not ignored
+        names = sorted(code_name(k).replace("KEY_", "") for k in keys)
+        return f"other input ({len(keys)} key{'s' if len(keys) > 1 else ''}: {', '.join(names[:6])}{'…' if len(names) > 6 else ''})"
     return None
+
+
+def is_virtual(dev):
+    """True for a device made by software (uinput and the like). The kernel places those under /sys/devices/virtual;
+    a program can choose its device's name and IDs but not where the kernel puts it."""
+    cached = getattr(dev, "_aip_virtual", None)
+    if cached is None:
+        try:
+            cached = "/devices/virtual/" in os.path.realpath(f"/sys/class/input/{os.path.basename(dev.path)}/device")
+        except OSError:
+            cached = False
+        try:
+            dev._aip_virtual = cached        # checked once per opened device
+        except AttributeError:
+            pass
+    return cached
 
 
 def code_name(code):
@@ -140,7 +173,7 @@ def code_name(code):
 
 
 def label(dev):
-    return f"{dev.name} ({os.path.basename(dev.path)})"
+    return f"{dev.name} ({os.path.basename(dev.path)}{', virtual' if is_virtual(dev) else ''})"
 
 
 def sha256(path):
@@ -271,6 +304,8 @@ class Session:
         self.paused, self.devices, self.ignored = False, {}, set()
         self.burst, self.gap = None, float(cfg.get("BURST_GAP_S") or 2)
         self.last_game_save = None          # (time, "autosave ..." / "manual save") from the game's own log
+        self.physical_times = collections.deque(maxlen=2000)   # 0.4.0: times of physical presses/clicks only
+        self.last_virtual = None                               # 0.4.0: time of the last input from a virtual device
         self.write(self.start, "session start", "", f"{cfg['GAME_NAME']}; player {player_of(pid)}; "
                                                     f"recorder {VERSION}; pause key {cfg['PAUSE_KEY']}; "
                                                     f"input grouped into bursts (gap {self.gap:g} s)")
@@ -299,13 +334,17 @@ class Session:
                 what = kind(dev)
             except OSError:
                 continue
-            if not what:
+            if not what:                     # no keys or buttons at all (e.g. a sensor): noted once, not read
+                self.write(time.time(), "device present" if initial else "device connected", label(dev),
+                           f"not read (no keys or buttons); {'virtual' if is_virtual(dev) else 'physical'}; "
+                           f"id {dev.info.vendor:04x}:{dev.info.product:04x}")
                 dev.close()
                 self.ignored.add(path)
                 continue
             self.devices[path] = dev
             self.write(time.time(), "device present" if initial else "device connected", label(dev),
-                       f"{what}; id {dev.info.vendor:04x}:{dev.info.product:04x}; {dev.phys or 'no physical path'}")
+                       f"{what}; {'VIRTUAL (made by software)' if is_virtual(dev) else 'physical'}; "
+                       f"id {dev.info.vendor:04x}:{dev.info.product:04x}; {dev.phys or 'no physical path'}")
         for path in set(self.devices) - present:
             self.drop(path)
         self.ignored &= present
@@ -324,6 +363,7 @@ class Session:
             for ev in dev.read():
                 if ev.type == ecodes.EV_KEY and ev.value == 1:        # presses only; releases and repeats skipped
                     name = code_name(ev.code)
+                    self.note_input_time(dev, ev.timestamp())
                     if name == self.cfg["PAUSE_KEY"]:
                         self.flush_burst()
                         self.paused = not self.paused
@@ -332,12 +372,37 @@ class Session:
                     elif not self.paused:
                         self.add_input(ev.timestamp(), label(dev), "press", name)
                 elif ev.type == ecodes.EV_REL and ev.code in (ecodes.REL_WHEEL, ecodes.REL_HWHEEL) and not self.paused:
+                    self.note_input_time(dev, ev.timestamp())
                     self.add_input(ev.timestamp(), label(dev), "scroll")
         except OSError as exc:
             if exc.errno in (errno.ENODEV, errno.EIO):
                 self.drop(dev.path)
             elif exc.errno != errno.EAGAIN:
                 raise
+
+    def note_input_time(self, dev, ts):
+        """0.4.0: remember only when physical and virtual input happened (not what), for the decision check."""
+        if is_virtual(dev):
+            self.last_virtual = ts
+        else:
+            self.physical_times.append(ts)
+
+    def check_decision(self, ts, category, detail):
+        """0.4.0: flag a decision with no physical input from DECISION_LOOKBACK_S before it to 1 s after it."""
+        near = [t for t in self.physical_times if ts - DECISION_LOOKBACK_S <= t <= ts + 1]
+        if near:
+            return
+        def rel(t):
+            # 0.4.1: the game logs whole seconds, so input within that second can come after the logged time;
+            # 0.4.0 printed that as a negative "before" (p3d: "-0.3 s before")
+            d = ts - t
+            return f"{d:.1f} s before" if d >= 0 else f"{-d:.1f} s after the logged second (the game logs whole seconds)"
+        before = [t for t in self.physical_times if t <= ts + 1]
+        last_p = rel(before[-1]) if before else "none this session"
+        last_v = rel(self.last_virtual) if self.last_virtual and self.last_virtual <= ts + 1 else "none"
+        self.write(ts, "decision without physical input", "",
+                   f"game {category}: {detail[:120]} | no physical key or click from {DECISION_LOOKBACK_S} s before "
+                   f"to 1 s after | last physical input: {last_p} | last virtual-device input: {last_v}")
 
     def add_input(self, ts, dev, kind, name=None):
         if self.burst and ts - self.burst.last > self.gap:
@@ -390,6 +455,8 @@ class Session:
             if category == "save":
                 self.last_game_save = (ts, detail)
             self.write(ts, f"game {category}", "", detail)
+            if category in ("decision", "dialogue choice"):
+                self.check_decision(ts, category, detail)
 
     # ---- save files: every change recorded and every version kept
     def save_files(self):
@@ -580,6 +647,8 @@ def main():
                 if session:
                     session.scan_devices()
                     session.poll()
+            if session:
+                session.scan_devices()               # 0.4.0: every loop (about 0.5 s), so short-lived devices are seen
             if session and session.devices:
                 ready, _, _ = select.select(list(session.devices.values()), [], [], 0.5)
                 for dev in ready:
