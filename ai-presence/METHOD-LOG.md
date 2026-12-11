@@ -1,6 +1,6 @@
 # Method log: from tracking humans to tracking AI
 
-> **Public copy, snapshot of 10 December 2026, 23:20 EST.** The Steam account number in game paths is replaced with `<steam-id>`. The working log continues in the project folder and is only ever appended to.
+> **Public copy, snapshot of 10 December 2026, 23:30 EST.** The Steam account number in game paths is replaced with `<steam-id>`. The working log continues in the project folder and is only ever appended to.
 
 Kept contemporaneously during the AI-presence phase of the In-House System-Customized AI Audit Trail project, so the method can be studied afterwards.
 
@@ -1021,6 +1021,12 @@ In both, the Game Input Trail shows the virtual mouse connected and clicked, **b
 **23:11 to 23:20, Claude. Control loop diagram** (at PT's request, for the presentation and the repository).
 - The method drawn as a feedback control loop: setpoint = approved AI; comparator and controller = `correlate.py`; final element = ranked finding; process = the qualified application; disturbance = AI actors; sensors = auditd, sampler, game trail, Ollama journal; transmitter = `collect.sh`. The planned ALL STOP is drawn dashed: **the loop is open today** (a person acts on the finding).
 - Black and white: `presentation-assets/ai-detection-control-loop.{png,svg,pdf}`, also published as `oak/ai-presence/figures/` and shown in the page's AI-detection section. An editable whiteboard copy is kept privately in Claude.
+
+**23:20 to 23:30, Claude. GMP data-integrity graphic** (at PT's request).
+- Each ALCOA+ principle mapped to the tool that delivers it, beside the t06 reconciliation: subject B's own `actor-log.csv` (22:26:36, process 10669, read `game-trail-events.log`) agrees with the audit trail's independent record (process 10669, 22:26:36.420, the same file).
+- **Enduring is marked as partly met:** `actor-log.csv` is a plain CSV with no protection, chain or signature.
+- **Found while preparing it:** two comments in `subject-c2.py` were carried over from subject C ("sends one key"; a "1.1" note in a 1.0 file). The code is correct; the comments are wrong. To be corrected in a logged C2 1.1, after the presentation (the frozen version stays as tested).
+- Black and white: `presentation-assets/ai-detection-gmp-data-integrity.{png,svg,pdf}`, also in `oak/ai-presence/figures/` and on the page.
 
 
 ---
