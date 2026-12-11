@@ -1,6 +1,6 @@
 # Method log: from tracking humans to tracking AI
 
-> **Public copy, snapshot of 10 December 2026, 23:30 EST.** The Steam account number in game paths is replaced with `<steam-id>`. The working log continues in the project folder and is only ever appended to.
+> **Public copy, snapshot of 11 December 2026, 00:30 EST.** The Steam account number in game paths is replaced with `<steam-id>`. The working log continues in the project folder and is only ever appended to.
 
 Kept contemporaneously during the AI-presence phase of the In-House System-Customized AI Audit Trail project, so the method can be studied afterwards.
 
@@ -1027,6 +1027,11 @@ In both, the Game Input Trail shows the virtual mouse connected and clicked, **b
 - **Enduring is marked as partly met:** `actor-log.csv` is a plain CSV with no protection, chain or signature.
 - **Found while preparing it:** two comments in `subject-c2.py` were carried over from subject C ("sends one key"; a "1.1" note in a 1.0 file). The code is correct; the comments are wrong. To be corrected in a logged C2 1.1, after the presentation (the frozen version stays as tested).
 - Black and white: `presentation-assets/ai-detection-gmp-data-integrity.{png,svg,pdf}`, also in `oak/ai-presence/figures/` and on the page.
+
+**00:08 to 00:30 (11 December), Claude. Two more presentation graphics** (at PT's request).
+- **"If it were a lab", current generation:** the fictional lab network redrawn with eight programs. Added: 7 Real-time Change Control (Quality's console, reconciler on Linux lab systems) and 8 AI-Presence Monitor (sampler on Linux lab systems, correlator for Quality); updated: 1 (with the AI-presence rules) and 5 (Game Input Trail 0.4.1); a Quality building; one lab system hatched as a fictional unapproved AI. Made by `make_lab_network_v2.py`, derived from the 6 December script. Version names for 7 are given as the program names, since no version number is recorded for them here.
+- **Data pipeline:** sources → `collect.sh` → `correlate.py` → findings → a person, with trial t06's numbers (11 model connections, 90 application reads, 26 game-trail rows, 1 model request; 3 findings: High, Medium, Noise), plus the daily archive and the actor's own log alongside.
+- Both black and white, in `presentation-assets/`; the lab graphic replaces `oak/overview/lab-network.{png,svg}` (the 6 December version stays in the repository history), and the pipeline is in `oak/ai-presence/figures/` and on the page.
 
 
 ---

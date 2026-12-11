@@ -214,7 +214,7 @@
       <div class="next">
       <a href="#ai-reviewer"><b>An AI audit trail reviewer</b><span>A local model writes the daily review, citing every event.</span></a>
       <a href="#conclusion"><b>A Data Owner user group</b><span>Only they release protected data files, even from Windows.</span></a>
-      <a href="#lab-network"><b>If it were a lab</b><span>All six programs, mapped onto a fictional lab network.</span></a>
+      <a href="#lab-network"><b>If it were a lab</b><span>All eight programs, mapped onto a fictional lab network.</span></a>
     </div>
     <div class="buttons">
       <a class="btn solid" href="overview/one-page-summary.pdf">One-page summary</a>
@@ -276,6 +276,10 @@
     <a href="ai-presence/figures/ai-detection-control-loop.pdf" style="display:block;text-decoration:none"><img src="ai-presence/figures/ai-detection-control-loop.png" alt="AI detection drawn as a feedback control loop: approved AI as the setpoint, the correlator as controller, a ranked finding as the final element, the qualified application as the process, AI actors as the disturbance, and four independent records as sensors feeding back through the collector." style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;display:block"></a>
     <p class="muted" style="font-size:14px;margin:4px 0 0">Open loop today: a person acts on the finding. Closed loop next: the governance register supplies the setpoint, and a High finding triggers ALL STOP. <a href="ai-presence/figures/ai-detection-control-loop.pdf">PDF</a> · <a href="ai-presence/figures/ai-detection-control-loop.svg">SVG</a></p>
 
+    <p class="eyebrow" style="margin-top:10px">The data pipeline, with the numbers from one blind trial</p>
+    <a href="ai-presence/figures/ai-detection-data-pipeline.pdf" style="display:block;text-decoration:none"><img src="ai-presence/figures/ai-detection-data-pipeline.png" alt="The AI-detection data pipeline with numbers from blind trial t06: four sources (audit rules, Game Input Trail, the model service's journal, the sampler) feed collect.sh, which keeps the original records with checksums; correlate.py joins them by time, account and exact client port; findings.md holds one High attributed finding, one Medium and one Noise; a person reviews, with an automatic ALL STOP planned. Alongside, the daily archive, manifest and anchor copies, and the test actor's own log, compared after unsealing." style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;display:block"></a>
+    <p class="muted" style="font-size:14px;margin:4px 0 0">Nothing is filtered out: raw records stay with the trial, and findings point back to them. <a href="ai-presence/figures/ai-detection-data-pipeline.pdf">PDF</a> · <a href="ai-presence/figures/ai-detection-data-pipeline.svg">SVG</a></p>
+
     <p class="eyebrow" style="margin-top:10px">How the tools serve GMP data integrity (ALCOA+)</p>
     <a href="ai-presence/figures/ai-detection-gmp-data-integrity.pdf" style="display:block;text-decoration:none"><img src="ai-presence/figures/ai-detection-gmp-data-integrity.png" alt="Each ALCOA+ principle mapped to the AI-detection tool that delivers it, with Enduring only partly met, beside trial t06 where the test actor's own log and the audit trail independently agree on the same process, second and file." style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;display:block"></a>
     <p class="muted" style="font-size:14px;margin:4px 0 0">The test actors keep their own records, and those reconcile with what the audit trail caught independently. <a href="ai-presence/figures/ai-detection-gmp-data-integrity.pdf">PDF</a> · <a href="ai-presence/figures/ai-detection-gmp-data-integrity.svg">SVG</a></p>
@@ -309,6 +313,7 @@
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/HOSTILE-AI.md">Against a hostile AI</a>
       <a class="btn" href="ai-presence/figures/ai-detection-control-loop.pdf">Control loop (PDF)</a>
       <a class="btn" href="ai-presence/figures/ai-detection-gmp-data-integrity.pdf">GMP data integrity (PDF)</a>
+      <a class="btn" href="ai-presence/figures/ai-detection-data-pipeline.pdf">Data pipeline (PDF)</a>
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/METHOD-LOG.md">Method log</a>
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/OBJECTIVE.md">Objective and design</a>
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/capture/60-ai-presence.rules">The new rules</a>
@@ -605,9 +610,9 @@
   <a class="tile shot w4 featured" href="overview/lab-network.png" id="lab-network">
     <span class="feat">FEATURED · FICTIONAL SCENARIO</span>
     <p class="eyebrow" style="margin:4px 0 0">If it were a lab</p>
-    <h2 class="lead" style="font-size:30px;margin:0 0 6px">The six programs, imagined across a laboratory network</h2>
-    <img src="overview/lab-network.png" alt="Fictional scenario, not intended to represent an in-service network configuration: the six programs imagined across a laboratory network. Two lab buildings, each behind its own firewall, with a room of three Linux and two Windows lab systems and a room of three Windows lab systems. System Administrators and Data Owners in buildings of their own reach the lab systems by key-only SSH through each building's firewall. An append-only anchor share, the Event ID registry and the central qualified system sit on the same guarded network.">
-    <p class="cap"><b>If it were a lab.</b> A fictional scenario, not intended to represent an in-service network configuration: the six programs imagined across two lab buildings. Open full size.</p>
+    <h2 class="lead" style="font-size:30px;margin:0 0 6px">The eight programs, imagined across a laboratory network</h2>
+    <img src="overview/lab-network.png" alt="Fictional scenario, not intended to represent an in-service network configuration: the eight programs of the current generation imagined across a laboratory network. Two lab buildings, each behind its own firewall; Linux lab systems run the audit trail with AI watching, access control, the data trail, the change-control reconciler and the AI-presence sampler. System Administrators, Data Owners and Quality in buildings of their own reach the lab systems by key-only SSH. One Linux lab system is hatched to show a fictional unapproved AI, which the AI-presence monitor would report as High.">
+    <p class="cap"><b>If it were a lab, current generation (11 December 2026).</b> A fictional scenario, not intended to represent an in-service network configuration: the eight programs, including real-time change control and the AI-presence monitor, imagined across two lab buildings. Open full size.</p>
   </a>
 
   <section class="tile w4 chapter" id="built">
