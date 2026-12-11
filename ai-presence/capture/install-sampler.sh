@@ -17,9 +17,13 @@ install -m 0750 -o root -g root "$HERE/ai-presence-sampler.py" /usr/local/sbin/a
 install -m 0644 -o root -g root "$HERE/ai-presence-sampler.service" /etc/systemd/system/ai-presence-sampler.service
 install -d -m 0750 -o root -g root /var/log/ai-presence
 systemctl daemon-reload
-systemctl enable --now ai-presence-sampler.service
+systemctl enable ai-presence-sampler.service
+# restart, not "enable --now": --now does not replace a sampler that is already running (found 18:39, 10 Dec:
+# 1.2 was installed at 18:19 but the 1.0 process kept running)
+systemctl restart ai-presence-sampler.service
 sleep 3
 systemctl is-active ai-presence-sampler.service
 echo "== First records"
 tail -n 5 "/var/log/ai-presence/sampler_$(date +%Y-%m-%d).csv"
-echo "$(stamp)  installed ai-presence-sampler $(python3 /usr/local/sbin/ai-presence-sampler --version | cut -d' ' -f2); sha256 $(sha256sum /usr/local/sbin/ai-presence-sampler | cut -c1-64)" | tee -a "$LOG"
+RUNNING=$(grep ',started,' "/var/log/ai-presence/sampler_$(date +%Y-%m-%d).csv" | tail -n 1 | sed -n 's/.*version \([0-9.]*\);.*/\1/p')
+echo "$(stamp)  installed ai-presence-sampler $(python3 /usr/local/sbin/ai-presence-sampler --version | cut -d' ' -f2); running now: ${RUNNING:-unknown}; sha256 $(sha256sum /usr/local/sbin/ai-presence-sampler | cut -c1-64)" | tee -a "$LOG"

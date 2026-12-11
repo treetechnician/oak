@@ -12,6 +12,10 @@ kinds:
   gpu-user      a process holding more than GPU_MIN_MIB of graphics card memory
   big-process   any process holding more than BIG_MB of memory
   started / heartbeat / stopped   the sampler itself, so a gap in sampling is visible as a gap
+  model-client  (1.2) a process holding a connection to the model service's port (MODEL_PORT), checked every second:
+                its process chain and its own port number. The model service's accept records in the audit trail
+                (key ai-runtime-net) carry the same client port, so the two records join on an exact number.
+                auditd can't filter connections by destination port, so this is done here instead (limitation L16).
 A row is written when what is seen changes, plus a heartbeat every HEARTBEAT_S seconds. Home prototype, test data only.
 """
 import csv
@@ -25,13 +29,14 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.1"
+VERSION = "1.2"
 OUT_DIR = os.environ.get("AIP_OUT", "/var/log/ai-presence")
 SAMPLE_S = 15
 HEARTBEAT_S = 300
 BIG_MB = 1500
 GPU_MIN_MIB = 200
 MODELS = "/usr/share/ollama/.ollama/models"
+MODEL_PORT = 11434
 FIELDS = ["time_utc", "time_local", "kind", "pid", "account", "program", "memory_mb", "gpu_mib", "detail"]
 
 
@@ -110,6 +115,72 @@ def gpu_users():
     return users
 
 
+def _sockets_to_port(port):
+    """Client-side sockets connected to 127.0.0.1/::1:port, from /proc/net/tcp*: {inode: local_port}."""
+    found = {}
+    want = f"{port:04X}"
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(table) as fh:
+                next(fh)
+                for line in fh:
+                    f = line.split()
+                    local, remote, state, inode = f[1], f[2], f[3], f[9]
+                    if remote.endswith(":" + want) and state in ("01", "02") and inode != "0":   # established / syn-sent
+                        found[inode] = int(local.split(":")[1], 16)
+        except (OSError, StopIteration, IndexError):
+            continue
+    return found
+
+
+def _chain(pid, depth=4):
+    out = []
+    while pid and pid > 1 and len(out) < depth:
+        try:
+            with open(f"/proc/{pid}/status") as fh:
+                st = dict(l.split(":", 1) for l in fh if ":" in l)
+            with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                cmd = fh.read().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            break
+        out.append(f"{pid} {cmd[:80] or st.get('Name', '').strip()}")
+        pid = int(st.get("PPid", "0").strip() or 0)
+    return " <- ".join(out)
+
+
+def model_clients():
+    """Processes holding a connection to the model port: list of row dicts. Scans fds only when such sockets exist."""
+    socks = _sockets_to_port(MODEL_PORT)
+    if not socks:
+        return []
+    rows = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            fds = os.listdir(f"/proc/{pid}/fd")
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                link = os.readlink(f"/proc/{pid}/fd/{fd}")
+            except OSError:
+                continue
+            if link.startswith("socket:[") and link[8:-1] in socks:
+                try:
+                    with open(f"/proc/{pid}/status") as fh:
+                        st = dict(l.split(":", 1) for l in fh if ":" in l)
+                    uid = int(st["Uid"].split()[0])
+                    account = pwd.getpwuid(uid).pw_name
+                except (OSError, KeyError, ValueError):
+                    account = "?"
+                port = socks[link[8:-1]]
+                rows.append({"kind": "model-client", "pid": int(pid), "account": account,
+                             "program": _chain(int(pid), 1).split(" ", 1)[-1].split(" ")[0],
+                             "memory_mb": "", "gpu_mib": "",
+                             "detail": f"client port {port} -> model port {MODEL_PORT}; chain: {_chain(int(pid))}",
+                             "_key": (int(pid), port)})
+    return rows
+
+
 def observe(names):
     procs = processes()
     gpu = gpu_users()
@@ -152,6 +223,7 @@ def main():
     write([{"kind": "started", "pid": os.getpid(), "account": "root", "program": "ai-presence-sampler",
             "memory_mb": "", "gpu_mib": "", "detail": f"version {VERSION}; every {SAMPLE_S} s; {len(names)} models known"}])
     last, last_beat = None, time.time()
+    seen_clients = set()
     while running:
         rows, gpu_ok = observe(names)
         k = key(rows)
@@ -167,6 +239,12 @@ def main():
         for _ in range(SAMPLE_S):
             if not running:
                 break
+            for c in model_clients():
+                if c["_key"] not in seen_clients:
+                    seen_clients.add(c.pop("_key"))
+                    write([c])
+            if len(seen_clients) > 5000:
+                seen_clients.clear()
             time.sleep(1)
         if int(time.time()) % 3600 < SAMPLE_S:
             names = model_names()          # pick up models added during the day

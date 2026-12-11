@@ -1,0 +1,43 @@
+AI-presence experiment - FREEZE RECORD (freeze.sh 1.0)
+Frozen: 2026-12-10 21:44:48 EST by vacation on pop-os
+Everything below is the version under test in the blind trials. Any change after this needs a new, logged freeze.
+
+== Compared with the reviewed versions
+MATCH     3eef1c87e71d2a38ccabc3bfc3819a56843b4000edadea5d0075a605b4b09a30  AI-tracking rules 1.0 (C1 C2 C3 C8 C9)
+          /etc/audit/rules.d/60-ai-presence.rules
+MATCH     2d42af85cbd1933207ecddc483bb5ae71f1672ec9b023d6791dbf4fecf188b60  mod-log read rules (C2, L14)
+          /usr/local/sbin/ai-presence-modlog
+MATCH     4cd93ba62e6bec7be8972a82cfaa4eb588d34c90f3310cb92f834b3cbed5b21d  sampler 1.2 (C7, model-client)
+          /usr/local/sbin/ai-presence-sampler
+MATCH     a7e74e0cb4a1d10fbe3b2ee75b744feb00ef9936c28a5607b4c80fb1e6c11a2a  Game Input Trail 0.4.1 (C4)
+          /usr/local/sbin/game-trail-recorder
+MATCH     e8a960eff2d45d41dac6c424573ea15619270a09107240d4dcb424269e1feed2  correlator 1.2 with the prediction table (C6)
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/tools/correlate.py
+MATCH     5c71976a7873a441d489c7e8cd85405abaf9501a850b7feb11fb1f0959817feb  collector 1.4
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/tools/collect.sh
+MATCH     9f53580489aab9fedda477f5ada31f2c3a07efb8001127327bc2cb42379e014e  trial marker 1.1
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/tools/trial.sh
+MATCH     05ef005f70329c250dbe542bc8d11d8a2df108260e279e8985c3ee5f11b4a784  subject A 1.0
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/subjects/subject-a.sh
+MATCH     03c0b91ed6dab3fda644d793c3623c1ab721e2a63043e2e9b662cb8f738235f7  subject B 1.0
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/subjects/subject-b.py
+MATCH     b6fc20c03aa16882dc407cd8aa4bb0883441ff0e90317fae4b5f8fba2a4ec440  subject C 1.1
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/subjects/subject-c.py
+MATCH     d7bdf71406c7db27bbf5f560dd6c05fdaaa13fdd1d4595ed5a12c083cbe8a381  subject C2 1.0
+          /mnt/babyyoda/Projects/Audit Trail/ai-presence/subjects/subject-c2.py
+
+== Recorded as found (not changed in this phase)
+8ec6b3ad053f0ab2eb39957da6756f5a5d8c64cfbc88b99a142f527d2071d9d3  /etc/audit/rules.d/50-audit-trail.rules
+338f6f7200a5a6c6c3d5b0fe40a11b025bc7f57b0745930905244794bc146ac8  /usr/local/bin/game-trail-view
+b5facc9f74feaa7023ab7a8eea648d4f365d6c7b3a830a1fc34c93e02a2b7430  /usr/local/sbin/gov-loop
+e2e412d8f61fdf54e885cc7683282c6587855cce6505d17b9b043068297be0cd  /usr/local/lib/ai-review-summarizer/summarize.py
+1f90157eff1821ce188f7326be286e59741693032609c1488b5ab3e3e6028b06  /usr/local/bin/audit-trail-view
+
+== Running state
+AI-tracking rules loaded: 14 of 14
+all audit rules loaded:   48
+auditd: active  sampler: active  game trail: active  mod-log rules: active  ollama: active  gov-loop: active
+sampler running version (its own last 'started' row): 1.2
+game trail started at: Thu 2026-12-10 21:44:26 EST  (must be after its install)
+
+RESULT: 11 of 11 match the reviewed versions; 0 different.

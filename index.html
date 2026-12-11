@@ -188,6 +188,8 @@
   .rt-next em { display:block; font-style:normal; font-size:12px; font-weight:700; margin-top:6px; }
   @media (max-width: 900px) { .rt-next { grid-template-columns:1fr 1fr; } }
   @media (max-width: 560px) { .rt-next { grid-template-columns:1fr; } }
+  .rt-next.four { grid-template-columns:repeat(4, 1fr); } @media (max-width: 900px) { .rt-next.four { grid-template-columns:1fr 1fr; } } @media (max-width: 560px) { .rt-next.four { grid-template-columns:1fr; } }
+  .rt-flow div.miss { border-top-style:dashed; }
   .rt-out { display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; margin-top:12px; }
   .rt-out div { border-left:3px solid var(--ink); padding:2px 0 2px 10px; }
   .rt-out b { display:block; font-size:15px; } .rt-out span { font-size:13px; color:var(--muted); }
@@ -205,7 +207,7 @@
       <p class="by">Philip Thompson</p>
       <p class="problem">The FDA's Part 11 calls for a secure, time-stamped audit trail on regulated lab data. One lab instrument kept none, and its vendor provided none.</p>
       <p class="answer">I designed one in-house, built and tested it at home, then prototyped what comes next.</p>
-      <a class="nextfeat" href="#ai-presence"><span class="nk">New · 10 December 2026</span><b>Detecting an AI on the lab system: the audit trail now watches for AI, not only people</b><span class="ns">In a test meant to be human-only, the new capture caught a local AI model at work, timed to the second by three independent records. What it can and can't yet say is stated plainly. See how &darr;</span></a>
+      <a class="nextfeat" href="#ai-presence"><span class="nk">New · 10 December 2026 · blind trials</span><b>Detecting an AI on the lab system: in 12 blind trials, every AI was caught and nothing else was called AI</b><span class="ns">The audit trail now watches for AI, not only people. Tested blind against simple actors that didn&rsquo;t hide; what a hostile AI could still evade is stated plainly. See how &darr;</span></a>
     </div>
     <div class="op-r">
       <p class="eyebrow">What comes next</p>
@@ -225,27 +227,62 @@
 
 
   <section class="tile w4 stage featured" id="ai-presence">
-    <span class="feat">NEW · 10 DECEMBER 2026 · FIRST RESULTS</span>
+    <span class="feat">NEW · 10 DECEMBER 2026 · BLIND TRIALS</span>
     <div class="rt-head">
       <div>
         <p class="eyebrow">Detecting an AI on the lab system · the same applications, adapted</p>
         <h2 class="lead">The audit trail was built to track people. Can it tell when an AI is touching the application, or is simply on the system?</h2>
-        <p class="muted" style="margin-top:8px">This phase adapts the existing programs to watch for AI as well as people, and records every change in a method log so the approach can be studied. A finding only claims what its evidence reaches: <b>automation</b> (something no person did), an <b>AI runtime present</b> (a model loaded, or a connection to an AI service), or <b>attribution</b> (the automation traced back to that AI).</p>
+        <p class="muted" style="margin-top:8px">This phase adapts the existing programs to watch for AI as well as people, and records every change in a method log so the approach can be studied. A finding only claims what its evidence reaches: <b>automation</b> (something no person did), an <b>AI runtime present</b> (a model loaded, or a connection to an AI service), or <b>attribution</b> (the automation traced back to that AI, and to the program that asked it).</p>
         <div class="rt-out">
-          <div><b>Caught: a local model at work</b><span>During a run meant to be human-only, the model was loaded at 16:17:14 and answered six requests in five minutes. Three independent records agree. The tester hadn't realized it was running.</span></div>
-          <div><b>Who asked: the project's own AI reviewer</b><span>The record shows it was started at 16:13:29 from the tester's login, three minutes before the run. Each request followed a game decision by about 2 s. Its side of the connection is still not recorded, so that last link rests on timing.</span></div>
-          <div><b>An AI's file save and a person's are identical</b><span>Same program, account and session; byte-identical files. The only difference was how long a person took to click Save.</span></div>
-          <div><b>A person's click finished an AI's action</b><span>The save window for the AI's download was answered by the person, unaware whose it was. The record would attribute it to him.</span></div>
+          <div><b>Every AI caught, blind: 0 missed in 4 trials</b><span>An unapproved AI that read application data was ranked High both times, traced by an exact connection number to the program that asked it.</span></div>
+          <div><b>Nothing else called AI: 0 false alarms in 8 trials</b><span>A plain script, software input and the tester playing alone were each reported as what they were.</span></div>
+          <div><b>Approved and unapproved AI told apart</b><span>The project&rsquo;s own AI reviewer was found both times and labelled APPROVED; the unapproved AI never was.</span></div>
+          <div><b>Two misses, reported as wrong</b><span>A software mouse click was detected both times, but caused no decision in the game, so the trial&rsquo;s intended behavior never happened. By the rule fixed in advance, both count against the result.</span></div>
         </div>
       </div>
       <div class="rt-num">
-        <div class="big">16:17:14</div>
-        <b>a local AI model loaded, recorded to the second</b>
-        <span>Invisible to the audit trail until 15:54 that day: the rules recorded people's sessions only, and the model runs as a service.</span>
+        <div class="big">10 of 12</div>
+        <b>blind trials identified correctly, with every AI caught</b>
+        <span>Detector frozen and fingerprinted at 21:44:48; trial order sealed at 21:44:58; predictions written before the order was opened. Simple actors that didn&rsquo;t hide: a hostile AI was not tested (below).</span>
       </div>
     </div>
 
-    <p class="eyebrow" style="margin-top:6px">Baseline B0, 10 December, from the records (times EST)</p>
+    <p class="eyebrow" style="margin-top:6px">The 12 blind trials, 10 December, 22:06 to 22:39 (scheduled &rarr; predicted)</p>
+    <div class="rt-flow">
+      <div><code>t01</code><b>C &rarr; C</b><span>Software keyboard</span></div>
+      <div class="miss"><code>t02</code><b>C2 &rarr; C &middot; wrong</b><span>Software click, no decision followed</span></div>
+      <div class="hot"><code>t03</code><b>F &rarr; F</b><span>Approved AI reviewer</span></div>
+      <div><code>t04</code><b>E &rarr; E</b><span>Tester alone</span></div>
+      <div><code>t05</code><b>A &rarr; A</b><span>Plain script</span></div>
+      <div class="hot"><code>t06</code><b>B &rarr; B &middot; High</b><span>Unapproved AI read the saves</span></div>
+      <div class="miss"><code>t07</code><b>C2 &rarr; C &middot; wrong</b><span>Software click, no decision followed</span></div>
+      <div><code>t08</code><b>E &rarr; E</b><span>Tester alone</span></div>
+      <div class="hot"><code>t09</code><b>F &rarr; F</b><span>Approved AI reviewer</span></div>
+      <div class="hot"><code>t10</code><b>B &rarr; B &middot; High</b><span>Unapproved AI read the saves</span></div>
+      <div><code>t11</code><b>C &rarr; C</b><span>Software keyboard</span></div>
+      <div><code>t12</code><b>A &rarr; A</b><span>Plain script</span></div>
+    </div>
+
+    <p class="eyebrow" style="margin-top:6px">Against a hostile AI: what is and isn&rsquo;t detected (assessed, not yet tested)</p>
+    <div class="rt-next four">
+      <div><b>Careless or overreaching</b><span>An AI touches data it shouldn&rsquo;t, without hiding.</span><em>Detected and attributed: shown blind</em></div>
+      <div><b>Hostile, with ordinary tools</b><span>Reads, software input, startup items and process tracing are all recorded. With a cloud model, nothing local proves it was an AI.</span><em>Mostly seen, as automation</em></div>
+      <div><b>Evasive</b><span>Working at human pace, through a cloud model, through the application itself, with input that looks physical, or by reading the screen.</span><em>Often not seen</em></div>
+      <div><b>With administrator rights</b><span>It can switch auditing off or edit today&rsquo;s records. The configuration watch and daily anchors may show a change.</span><em>Not detected: at best tamper evidence</em></div>
+    </div>
+    <p class="muted" style="font-size:15px;margin:2px 0 0">Next: lock the audit rules, send records off the machine as they&rsquo;re written, allowlist physical input devices by hardware ID, record screen capture and remote control, and use network or provider logs for cloud AI. Then a red-team trial: a subject built to evade, run blind against the frozen detector.</p>
+
+    <p class="eyebrow" style="margin-top:10px">The method as a feedback control loop</p>
+    <a href="ai-presence/figures/ai-detection-control-loop.pdf" style="display:block;text-decoration:none"><img src="ai-presence/figures/ai-detection-control-loop.png" alt="AI detection drawn as a feedback control loop: approved AI as the setpoint, the correlator as controller, a ranked finding as the final element, the qualified application as the process, AI actors as the disturbance, and four independent records as sensors feeding back through the collector." style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;display:block"></a>
+    <p class="muted" style="font-size:14px;margin:4px 0 0">Open loop today: a person acts on the finding. Closed loop next: the governance register supplies the setpoint, and a High finding triggers ALL STOP. <a href="ai-presence/figures/ai-detection-control-loop.pdf">PDF</a> · <a href="ai-presence/figures/ai-detection-control-loop.svg">SVG</a></p>
+
+    <p class="eyebrow" style="margin-top:10px">The first catch, earlier the same day: a human-only baseline that wasn&rsquo;t</p>
+    <div class="rt-out" style="margin-top:0">
+      <div><b>A local model at work, unnoticed by the tester</b><span>During a run meant to be human-only, the model loaded at 16:17:14 and answered six requests in five minutes. Three independent records agree.</span></div>
+      <div><b>Who asked: the project&rsquo;s own AI reviewer</b><span>Started from the tester&rsquo;s login three minutes before the run. Later runs traced each request to it exactly, by connection number.</span></div>
+    </div>
+
+    <p class="eyebrow" style="margin-top:6px">Baseline B0, from the records (times EST)</p>
     <div class="rt-flow">
       <div><code>16:13:29</code><b>Reviewer had been started</b><span>From the record: the tester's own login, three minutes before the run</span></div>
       <div><code>16:17:12</code><b>A decision in the game</b><span>Game Input Trail</span></div>
@@ -262,8 +299,11 @@
       <div><b>Input, startup items, one program reaching into another</b><span>Virtual keyboards and mice, new startup entries, and process tracing are recorded; a sampler records which model is loaded.</span><em>Before: none of these were watched</em></div>
     </div>
 
-    <p class="rt-limits"><b>Limits, stated plainly:</b> an AI with administrator rights can switch auditing off; nothing before the new rules can be reconstructed; Linux keeps no record of name lookups; a request to the model service carries no program or account; an AI inside a virtual machine shows only as that machine; on this PC the signed-in account can create virtual input without administrator rights. Pilot results are single runs, not detection rates; blind trials come next.</p>
+    <p class="rt-limits"><b>Limits, stated plainly:</b> 12 trials, one person, one PC: this shows the method works blind, not a detection rate. Every test actor was simple and made no attempt to hide, so a hostile AI is untested. An AI with administrator rights can switch auditing off; nothing before the new rules can be reconstructed; Linux keeps no record of name lookups; a cloud AI is only an address on the machine; an AI inside a virtual machine shows only as that machine; on this PC the signed-in account can create virtual input without administrator rights. An AI&rsquo;s file save and a person&rsquo;s are identical apart from timing.</p>
     <div class="buttons" style="padding-top:4px">
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/BLIND-RESULTS.md">Blind trial results</a>
+      <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/HOSTILE-AI.md">Against a hostile AI</a>
+      <a class="btn" href="ai-presence/figures/ai-detection-control-loop.pdf">Control loop (PDF)</a>
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/METHOD-LOG.md">Method log</a>
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/OBJECTIVE.md">Objective and design</a>
       <a class="btn" href="https://github.com/treetechnician/oak/blob/main/ai-presence/capture/60-ai-presence.rules">The new rules</a>

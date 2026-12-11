@@ -1,0 +1,14 @@
+AI-presence blind trials - SEALED SCHEDULE (seal-schedule.sh 1.0), made 2026-12-10 21:44:58 EST
+Nonce (makes the fingerprint unguessable): 1cb53a25c785eea84dbcd0518dbcb9fb
+t01  C
+t02  C2
+t03  F
+t04  E
+t05  A
+t06  B
+t07  C2
+t08  E
+t09  F
+t10  B
+t11  C
+t12  A

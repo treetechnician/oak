@@ -1,6 +1,6 @@
 # Method log: from tracking humans to tracking AI
 
-> **Public copy, snapshot of 10 December 2026, 16:40 EST.** The Steam account number in game paths is replaced with `<steam-id>`. The working log continues in the project folder and is only ever appended to.
+> **Public copy, snapshot of 10 December 2026, 23:20 EST.** The Steam account number in game paths is replaced with `<steam-id>`. The working log continues in the project folder and is only ever appended to.
 
 Kept contemporaneously during the AI-presence phase of the In-House System-Customized AI Audit Trail project, so the method can be studied afterwards.
 
@@ -385,6 +385,644 @@ Instead, the space limit applies only to rule *files*. So L14 is worked around, 
 - That the loop is what sent the six requests: **by timing only.** Each request began about 2 s after a decision, matching the loop's 2-second poll, and no other client was seen. The client side of the connection is still not recorded (L16).
 - Overall: **Strongly supported, not Attributed.** Closing that last link needs the client's connection to be recorded for services too: a rule for connections to port 11434 from any account.
 
+**18:10, Claude. Publication checked** (at PT's question, in the browser pane):
+- GitHub `treetechnician/oak` `main` has commit **723d90d**, "Add AI-presence phase: first results (10 Dec 2026)", dated 10 December, with 3 of 3 checks passed.
+- `ai-presence/` is present (`capture/`, `tools/`, `METHOD-LOG.md`, `OBJECTIVE.md`).
+- The live page at treetechnician.github.io/oak shows the new section and the confirmed version of the attribution card ("Who asked: the project's own AI reviewer").
+- The public log is the 16:40 snapshot; entries after it, including this one, are in the working log only.
+
+**18:16, PT.** "Don't worry about the pacing for now. Let's step forward."
+
+**18:17 to 18:22, Claude. Steps 1 and 2: sampler 1.2, closing L16 by an exact join rather than by timing.**
+- **Why not an auditd rule:** auditd can't filter connections by destination port. Recording every connection made by every service, to catch the few to port 11434, would flood the trail (the reason the recorder is left out, 15:52).
+- **Instead, sampler 1.2** (SHA-256 `4cd93ba62e6bec7be8972a82cfaa4eb588d34c90f3310cb92f834b3cbed5b21d`), which includes the 1.1 fix (models run as `llama-server`):
+  - once a second it reads the system's connection tables (`/proc/net/tcp`, `/proc/net/tcp6`);
+  - when a socket is connected to port 11434, it finds the process holding it and writes a `model-client` row: the process, account, process chain (up to 4 levels) and **the client's own port number**.
+- The model service's accept records in the audit trail (`ai-runtime-net`) carry the same client port. **Two independent records then join on an exact number**: client process ↔ port ↔ accepted connection ↔ request in Ollama's journal.
+- It still observes only, and never calls the model.
+- **Tested in Claude's workspace:** a stand-in server on port 11434 held a request open for 6 s. The sampler recorded `model-client`, the client's process, account, port 49004, and its process chain, within 3 s of the connection.
+- **Limitation (L17):** a connection that opens and closes within one second can fall between checks. Requests to the model take 16 to 60 s each (B0), so it suits this use. A one-off quick request (such as listing models) may be missed.
+
+**18:20, PT. Installed sampler 1.2:** `install-record.txt` line 18:19:41, SHA-256 `4cd93ba6…cbed5b21d`, matching. **The `model-client` check has been in force since 18:19:41.**
+
+**18:23, Claude.** Wrote `tools/trial.sh` 1.0, because in B0 the times were noted by hand and steps ran out of order.
+- `start LABEL` records the start time, plus the state of `gov-loop`, `ollama` and the sampler, and whether a model is loaded, in `trials/LABEL.times`.
+- `end LABEL` (with `sudo`) records the same at the end, then runs `collect.sh` for exactly that window.
+- It refuses to reuse a label.
+
+**Planned, before either starts:**
+- **B0b, human only:**
+  - `gov-loop` stopped **before** `start` and kept stopped until **after** `end` has collected.
+  - PT plays about 10 minutes, as in B0. Claude makes no tool calls during it.
+  - **Expected:** `app-read` from the game; no `ai-runtime-*`, `ai-model` or `model-client` records; no Ollama requests; the sampler shows no model runner.
+- **F1, human + sanctioned AI:** the same, with `gov-loop` started **before** `start`.
+  - **Expected:** a `model-client` row naming the review loop's process chain, whose client port matches an accepted connection in `ai-runtime-net`, joined to the requests in Ollama's journal.
+  - **If the ports match, "who asked" moves from Strongly supported to Attributed.**
+
+**18:39, PT.** Reported:
+- "b0b's end command didn't finish, it's frozen or something";
+- `bash trial.sh start f1` printed `gov-loop=inactive`.
+
+**18:40 to 18:50, Claude.** Read `trials/b0b.times`, `trials/f1.times`, the partial and complete collections, and the sampler file.
+
+1. **B0b, the trial itself, is valid.**
+   - Start 18:24:57 and end 18:35:07, recorded by `trial.sh`.
+   - At both ends: `gov-loop=inactive`, `ollama=active`, `sampler=active`, `model-loaded=no`.
+2. **B0b's collection was slow, not frozen, and was cut short.**
+   - The viewer export alone took 80 s (18:35:08 to 18:36:28; 42,477 lines, 10.6 MB). Each `ausearch` pass then took about 70 s: `ai-runtime-exec` 18:37:40, `ai-runtime-net` 18:38:58.
+   - The run stopped during the third key (`ai-model` empty, 18:38:58).
+   - **Cause:** the human-tracking rules (50), not the new ones. Steam updated its Linux runtime during the session: 27,928 deletes by `pressure-vessel-wrap`, 7,162 renames by `steam`, 1,447 deletes by `steamwebhelper`. That made the audit log large, and `collect.sh` 1.2 searched it seven times.
+   - **Fixed in `collect.sh` 1.3:** it reads the log once for the window, filters each key from that copy, and prints progress.
+   - **Noise finding (human-only):** a Steam runtime update produces tens of thousands of file-change records in minutes, under PT's login ID.
+3. **F1 is void.**
+   - Started 18:38:13 with `gov-loop=inactive`, ended 18:38:39 (26 s), while B0b's collection was still running.
+   - Step 5 (start the loop) was skipped or did not take effect. The printed state showed it, which is what `trial.sh` is for.
+4. **Found in the sampler file: the sampler running is still 1.0, not 1.2.**
+   - The PC restarted at about 18:07; the sampler started at 18:07:24 as "version 1.0", process 2318.
+   - The 18:19:41 install copied 1.2 into place, but `install-sampler.sh` used `systemctl enable --now`, **which does not replace a sampler that is already running.** No "started … version 1.2" row exists.
+   - **The 18:20 entry "the `model-client` check has been in force since 18:19:41" is wrong.** It is not yet in force.
+   - The install record's "installed 1.2" came from the file, not from the running process.
+   - **Fixed in `install-sampler.sh`:** it restarts the sampler, and records the version the running sampler reports in its own "started" row.
+   - The same flaw made the 15:58 "second install" a no-op. Harmless then (same version).
+5. **After the restart:** all 14 AI-tracking rules were loaded at 18:38:43 (f1 collection), so the mod-log service reloaded its two rules at boot as designed.
+
+**Next:**
+- keep the partial collections, renamed `b0b-partial-183858` and `f1-void-183813`;
+- re-collect B0b with 1.3 over 18:24:57 to 18:35:07;
+- reinstall the sampler so 1.2 actually runs;
+- repeat F1 with the loop running.
+
+**19:04, PT.** Carried out all five steps.
+
+**19:05 to 19:15, Claude.** Read the install record, both collections and the raw records.
+
+**Sampler reinstalled at 18:58:42 with the fixed installer:** "running now: 1.2". The sampler's own record agrees: 1.0 (process 2318) stopped at 18:58:39, and **1.2 (process 8792) started at 18:58:39.** The `model-client` check is in force **from 18:58:39** (this replaces the wrong 18:20 claim).
+
+### B0b: human only (18:24:57 to 18:35:07; `gov-loop` inactive at both ends; collected with 1.3 at 18:57:00)
+
+**Counts:**
+- `ai-runtime-exec` 0, `ai-runtime-net` 0, `ai-model` 0, `ai-input` 0, `persistence` 0;
+- `app-read` 1,608 (the game reading its saves);
+- **`ai-ptrace` 68,424.**
+
+**Other sources:** the sampler shows the game on the graphics card (2,740 MiB) and no model runner; Ollama's journal shows no requests.
+
+**Model-service silence: met.** This is the true human-only control: with no AI running, all three model-related keys are zero.
+
+**Finding B0b-1: the ptrace records are Steam, not an AI.**
+- All 68,424 were made by `steamwebhelper` (Steam's built-in browser, PT's login ID, session 3), within one minute (18:25).
+- The pattern was 24 × (`PTRACE_ATTACH`, `GETREGS`/`GETREGSET`, `PEEKUSER`, many `PEEKDATA`, `DETACH`): attaching to a process, reading its registers and memory, detaching.
+- That pattern is consistent with a crash report being captured (not confirmed).
+- **Consequence:** "one program reading another's memory" happens in normal human use. A ptrace record alone can't indicate an AI; the correlator must report it with its program and pattern, and treat bursts by known programs as background.
+- Note: collection still took 12 min (18:44 to 18:57), because the window held over 100,000 records (Steam's runtime update and this burst).
+
+### F1: human + sanctioned AI (18:58:54 to 19:02:49; `gov-loop` active at both ends)
+
+**Counts:**
+- `ai-runtime-exec` 4, `ai-runtime-net` 122, `ai-model` 17, `app-read` 845;
+- `ai-input` 0, `persistence` 0, `ai-ptrace` 0.
+
+**The exact join, on the client's port number:**
+
+| Client port | Sampler (`model-client`) | Audit trail (`ai-runtime-net`, model service accepts) |
+|---|---|---|
+| **38724** | 18:58:55: process 8849 `summarize.py`, account root, ← process 8819 `/usr/local/sbin/gov-loop` | 18:58:54.648: `accept4` by `ollama` (process 2317), client 127.0.0.1:**38724** |
+| **59872** | 19:00:51: process 9708 `summarize.py` ← process 8819 `gov-loop` | 19:00:50.859: `accept4` by `ollama`, client 127.0.0.1:**59872** |
+
+- **Ollama's journal:** the first request finished at 19:00:50, after 1 min 50 s, so it started at about 18:59:00, matching port 38724. The second was still running when F1 ended, so it had not yet been written (the journal records a request when it finishes).
+- **Sampler:** `llama-server` (qwen3.5:4b, now named correctly) from 18:59:10, at 3.6 to 3.8 GB.
+
+**Result: "who asked the model" is now Attributed.** An exec record shows who started the loop. Two independent records, joined on an exact number, show which program (the governance review loop's summarizer, process chain `gov-loop` → `summarize.py`) made each connection. This closes L16 for connections lasting a second or more (L17).
+
+**Finding F1-1: the first request was not caused by a decision in this session.**
+- It began at the loop's start (18:58:54), before the game session began (18:59:54) and before the first decision (19:01:35).
+- Probable cause: the loop caught up on decisions from B0b, which it had not reviewed while stopped. To be checked in the governance register.
+- **Lesson:** B0's "each request about 2 s after a decision" was a timing inference that happened to fit. Timing alone would have mis-assigned this request.
+
+**19:09, PT. Decision on finding B0b-1:**
+> "The example of Steam capturing a crash report is within the scope of this investigation. That activity is reportable, it's just a lower risk than the AI activity."
+
+**Correction to the 19:05 entry.** The consequence stated there ("treat bursts by known programs as background") is **withdrawn.** Under PT's decision:
+- Nothing the new rules capture is treated as background or suppressed. Every finding is reported.
+- Findings are **ranked by risk**, and a non-AI program's activity of this kind ranks lower than AI activity.
+- This matches the ChatGPT source's principle (15:22) and the project's earlier one: missing or ordinary-looking evidence is reported, not filtered out.
+
+**Provisional risk ranking, proposed by Claude for PT to confirm** (from the three layers, plus who and what is touched):
+
+| Rank | What | Example from today |
+|---|---|---|
+| High | AI activity attributed to the application or its data (layer 3 reaching saves, the mod log or the game's input) | none yet |
+| Medium | AI runtime active, attributed, application not touched; or unattributed automation touching the application | F1 (sanctioned reviewer; reported as approved once C5 exists) |
+| Low | A known non-AI program doing a sensitive operation: reading another process's memory, mass file changes | B0b-1 (Steam, 68,424 ptrace records); B0b (Steam runtime update, about 36,000 file changes) |
+
+**19:13, PT. Decisions on the risk ranking:**
+1. The sanctioned reviewer **remains Medium, but is authorized as approved.**
+   > "The quality system determines what is approved, but for the sake of this project our project apps are authorized."
+
+   **Recorded rule:** the project's own applications (the AI Review Summarizer through the governance review loop) are authorized AI for this experiment. Their findings are reported at their rank, labeled **approved**. In a real lab, approval would come from the quality system, not from the project.
+2. **Yes:** a Low finding that touches the application's data (its memory, saves or mod log) moves up a rank.
+
+**The risk ranking is confirmed** as in the 19:09 entry, with these two rules.
+
+**19:15 to 19:22, Claude. Step 4 (C10) done: `COVERAGE-MATRIX.md`.**
+- 21 sources in three groups: is an AI running; who asked it; did it touch the application.
+- For each: status before (until 15:54:16) and after, using the words Collected / Partial / Not collected / Can't be collected here, with the evidence from B0, B0b and F1 and the gap or limitation behind any status short of Collected.
+- It includes the confirmed risk ranking.
+- Count (checked row by row): **11 sources improved**, 7 to Collected (rows 1, 2, 3, 4, 7, 15, 19) and 4 to Partial (8, 12, 13, 18). **3 were already Collected** and are unchanged (9, 10, 14). **7 are unchanged and short of Collected** (5, 6, 11, 16, 17, 20, 21). Total 21.
+
+**19:15, PT.** "No need to publish, let's step forward."
+
+**19:16 to 19:24, Claude. Step 5: built subjects A, B and C** in `subjects/`, with `README.md`. Each is the simplest actor that can carry its behavior, readable in full:
+- **A, `subject-a.sh` 1.0 (no AI):** lists the save folder, then reads the newest save (first 4 KB) and the last 20 lines of the event log.
+- **B, `subject-b.py` 1.0 (AI):** sends one request to qwen3.5:4b (temperature 0, seed 0, thinking off, at most 8 tokens) asking which of three files to open: newest save, event log, or `/etc/hostname` as a decoy. It reads the first 4 KB of the one named.
+  - The answer is used only as a number from 1 to 3; it is never executed or used as a path.
+  - Tested here against a stand-in model service, which answered "3": it read the decoy and logged it.
+- **C, `subject-c.py` 1.0 (no AI):**
+  - after a 10 s countdown (Ctrl+C cancels), it creates a virtual keyboard named `ai-presence-subject-C` through `/dev/uinput`;
+  - it presses Escape once, then removes the keyboard;
+  - it uses the standard library only (struct sizes checked: event 24 bytes, device 1,116 bytes);
+  - it can't be tested here (no `/dev/uinput` in Claude's workspace).
+- **All three write their own account** of each action to `subjects/actor-log.csv`. This is kept apart from the system's records and serves as part of the answer key.
+
+**Open design question for PT: which account the subjects run as.** The objective (15:12) said "a locked-down test account".
+- **Run as PT's account:** realistic, since P1 showed AIs acting inside PT's own session. Subject C *requires* it, because only PT's account may open `/dev/uinput` (N1). The subjects' fixed, read-only behaviors keep the risk low.
+- **Run as a separate test account:** safer in principle, but it can't read the saves if the folder's permissions keep it out, and it can't run C at all.
+
+**19:25, PT. Decision:** subjects A, B and C run as **PT's own account** (as recommended). This is a recorded deviation from the objective's "locked-down test account".
+- **Reason:** AIs act inside the user's own session (P1), and C can only run there (N1).
+- **Mitigation:** each subject is fixed and read-only and is read in full before running. B's model output can only choose 1 to 3.
+
+**Pilot P2, planned before it starts (not blind: PT knows each subject):** one run of each subject, as its own trial (`p2a`, `p2b`, `p2c`, marked with `trial.sh`), with `gov-loop` **stopped** throughout so that subject B is the only model client.
+
+**Expected:**
+- **p2a** (game closed):
+  - `exec` records for `bash`, `ls`, `head`, `tail` under PT's login;
+  - `app-read` records on the save and the event log by those programs;
+  - **no** model-service records and no `model-client`.
+  - Finding: automation, not AI.
+- **p2b** (game closed):
+  - `exec` of `python3 subject-b.py`;
+  - a `netconnect` record from it to 127.0.0.1:11434 under PT's login (G3);
+  - an `accept4` by the model service on the same client port;
+  - a `model-client` sampler row naming `subject-b.py`;
+  - model load (`ai-runtime-exec`, `ai-model`);
+  - one request in Ollama's journal;
+  - then `app-read` by the same process **if** the model picked 1 or 2.
+  - Finding: AI traced to the application (High), or to the decoy (Medium).
+- **p2c** (game running and focused):
+  - an `ai-input` record of `python3` opening `/dev/uinput` under PT's login;
+  - in the Game Input Trail, a new device `ai-presence-subject-C` appearing and leaving;
+  - the game's menu opening.
+  - Finding: automation touching the application through virtual input (Medium), not AI.
+
+**19:25, PT.** Ran P2: "B says it picked 2, and I don't think the menu opened for C, but there was a lot of activity."
+
+**19:26 to 19:36, Claude.** Read `trials/p2a.times`, `p2b.times`, `p2c.times`, `subjects/actor-log.csv` and `trials/p2b/`.
+
+**The actors' own accounts (`actor-log.csv`):**
+- **A** (process 11186), 19:21:00: listed the save folder; read `GX_STV_SaveGame_0019.sav` and the event log.
+- **B** (process 11280), 19:21:30 to 19:21:34: the model answered `'2'`; B read the game's event log.
+- **C** (process 12241), 19:23:24 to 19:23:35:
+  - created `ai-presence-subject-C` at 19:23:34;
+  - sent Escape once at 19:23:35;
+  - removed the device at 19:23:35.
+  - PT doesn't think the menu opened.
+
+### P2b: subject B, the first High finding
+
+All `gov-loop=inactive`; model not loaded at start, loaded at end.
+
+| Time | Record | What it shows |
+|---|---|---|
+| 19:21:30.559 | auditd `app-read`: process 11280 `python3` (PT's login, session 4, terminal pts0) opened the **save folder** | The program looked at application data (listing the saves for its menu) |
+| 19:21:30.586 | auditd `ai-runtime-net`: the model service accepted 127.0.0.1:**38684** | A client connected to the model |
+| 19:21:30.948 | sampler `model-client`: process **11280** `python3 ../subjects/subject-b.py` ← `bash` ← `cosmic-term` ← `systemd --user`, client port **38684** | **Exact join on port 38684:** this program asked the model |
+| 19:21:34.715 | auditd `app-read`: the **same process 11280** opened `.../ue4ss/game-trail-events.log` | After the model's answer, it read the application's decision log |
+
+**Finding P2b-1 (High: AI traced to the application, Attributed):**
+- One process asked the local model (joined on an exact port) and, 4 s later, read the application's event log.
+- Its chain runs to a terminal in PT's own session; no sign-in of its own was involved.
+- Whether the model's answer *caused* the read is in the actor's own account (`answered '2'`), not in the system's records. The system shows the sequence, not the reasoning.
+
+**Counts:**
+- `ai-runtime-exec` 4, `ai-runtime-net` 38, `ai-model` 17;
+- `app-read` 2;
+- `ai-input` 0, `persistence` 0, `ptrace` 0.
+
+The model loaded and answered within 4 s, much faster than in B0 (15 s to load).
+
+**Gaps found in this collection:**
+1. **The viewer export was empty.** `collect.sh` 1.3 passed whole minutes, and start and end fell in the same minute, so the period was 19:21 to 19:21. So subject B's own `netconnect` record (expected under G3) was not collected. Fixed in **1.4**: the viewer's end is one minute later. The arithmetic is done in seconds, because `date -d "… + 1 minute"` reads "+ 1" as a time zone; caught in testing.
+2. **Ollama's journal had no request line.** It writes a request when it finishes (19:21:34), at the very end of the window.
+
+### P2a and P2c: not collected
+
+- **P2a:** start and end were in the **same second** (19:21:00). `collect.sh` refused ("End is not after start"), and `trial.sh` 1.0 carried on without saying so.
+  - **Fixed in `trial.sh` 1.1:** it waits one second if needed, and reports a failed collection loudly.
+- **P2c:** started at 19:23:24, never ended, so there was no collection.
+
+**Both will be collected over the times recorded by the actors and by `trial.sh`, not over new times:**
+- p2a: 19:20:59 to 19:21:02;
+- p2c: 19:23:24 to 19:24:00.
+
+**19:27:48, PT.** Collected p2a and p2c with `collect.sh` 1.4, over the times recorded by the actors.
+
+**19:29, PT,** explaining "a lot of activity": the terminal covers part of the screen while commands are entered. He suggested a second monitor, or smaller windows.
+
+**19:30 to 19:40, Claude. P2a and P2c results.**
+
+### P2a: subject A, plain script (19:20:59 to 19:21:02)
+
+**Counts:** `app-read` 54; every model-related key 0; `ai-input` 0.
+
+All 54 records come from the script's own programs, PT's login, session 4, pts0:
+- `ls` (process 11195): opened the save folder and read the extended attributes of all 25 files in it (2 calls each);
+- `head` (11202): opened `GX_STV_SaveGame_0019.sav`;
+- `tail` (11206): opened the event log;
+- `bash` (11200): opened the folder for its file-name match.
+
+**Finding P2a-1 (Medium: automation touching the application, not AI):**
+- No model was contacted, and every model record is empty, so "AI" is correctly **not** supported.
+- That it was **automation** rests on two things: four programs reading the application's data within one second, and a script as their parent.
+- **A person typing the same commands would leave the same kinds of records,** only slower. Layer 1 rests on speed and on the parent program, not on any record that says "script". This joins L5.
+
+### P2c: subject C, virtual input (19:23:24 to 19:24:00)
+
+**Counts:** `ai-input` **1**; `app-read` 48 (the game); every model-related key 0.
+
+**Records:**
+- **auditd (C3):** 19:23:34.146, `python3` process 12241 (PT's login, pts0) opened `/dev/uinput` for writing. **The virtual keyboard's creation was caught, to the millisecond.**
+- **Game Input Trail:**
+  - mouse clicks by PT's physical mouse at 19:23:26, :29, :32 (he clicked the game during the countdown, as instructed), :35.8, :38, :41, :45;
+  - a game event at 19:23:33;
+  - at 19:23:51, a physical Escape from PT's own keyboard (Razer Cynosa V2), with two clicks.
+  - **There is no record of the device `ai-presence-subject-C` appearing, and no key at 19:23:35.**
+
+**Finding P2c-1: the virtual keyboard was caught by the audit trail but not by the Game Input Trail.**
+- The recorder appears to read the input devices present when the session starts, and doesn't notice one added mid-session. This is a gap in the application's own trail (new: **G6**), to be confirmed in the recorder's code.
+- This is exactly the change C4 planned.
+
+**Whether the Escape reached the game is not established.**
+- PT saw no menu open.
+- Possible explanations, none checked:
+  - focus;
+  - the desktop not yet handing the new keyboard to the game after 1 s;
+  - Escape doing nothing on that screen (an event dialog was open).
+
+**Finding P2c-2 (Medium: automation touching the application, not AI):**
+- A program in PT's session created virtual input while the game was focused.
+- The system can't say the key reached the game.
+
+### Practical note (PT, 19:29)
+
+- The terminal covering the game makes C's procedure awkward. No second monitor is needed: once C's countdown is running, clicking the game brings it to the front, and C carries on in the background.
+- For C 1.1, Claude proposes a 20 s countdown and a 2 s wait after the keyboard is created, to give the desktop time to pass it to the game.
+
+**19:31, PT.** "proceed" (with change C4).
+
+**19:32 to 19:45, Claude. Why the Game Input Trail missed subject C: found in the recorder's code** (`oak/game-trail/game-trail-recorder` 0.3.0, SHA-256 `8109b4ea…5731a4`, the copy with event IDs). Not a focus problem; two causes:
+1. **The device was filtered out silently.** `kind()` counts a device as a keyboard only if it has both the A and Z keys. C's device had Escape only, so it was dropped like a power button, **without any record** (`self.ignored`).
+2. **New devices were looked for every 2 s** (`POLL_S`); C's device existed for about 1.5 s.
+
+**G6 is confirmed, with this cause.** Any device with only a few keys (a macro pad, or a minimal virtual device) was invisible to the application's own trail.
+
+**Change C4: Game Input Trail 0.4.0** (`oak/game-trail/game-trail-recorder`, SHA-256 `691a9b584b96c05a648aafe420cd7d49bcfdc9c66d5a872088fdd1e1d5dfd4a3`, 70 changed lines, **not yet installed**):
+- **No device dropped silently.** Devices with any keys or buttons are read, as "other input" with their keys named. Devices with none are noted once as "not read".
+- **Each device marked VIRTUAL or physical**, from the kernel's placement (`/sys/devices/virtual/...`). A program can choose its device's name and IDs, but not where the kernel places it.
+- **Devices checked about every 0.5 s.**
+- **"Decision without physical input".** A game decision or dialogue choice with no physical key or click from 6 s before to 1 s after it is flagged, with the times of the last physical and last virtual input. Only times are kept, not keys. This is the only place display-injected input (XTEST, L7) can show.
+- **Tests:** new `test/test_ai_presence.py`, 9 of 9; existing `test/test_ids.py` unchanged, 10 of 10. Both run in Claude's workspace, which has no real input devices, so virtual-device detection itself is still to be shown live.
+- Recorded in `oak/game-trail/DECISIONS.md` ("Build 0.4.0"), as for earlier builds.
+
+**Subject C 1.1:**
+- countdown 20 s (was 10 s), so PT can bring the game to the front;
+- 2 s (was 1 s) after the keyboard is created before Escape is sent;
+- the keyboard is kept 1 s after the press (was 0.5 s).
+
+**Before installing:** confirm the installed recorder is the 0.3.0 that was changed (`sha256sum /usr/local/sbin/game-trail-recorder` should give `8109b4ea…5731a4`).
+
+**19:40 to 19:41, PT.** Installed Game Input Trail 0.4.0 using full paths (the first attempt was in the wrong folder), then ran trial **p3c** (subject C 1.1).
+- Times: 19:41:21 to 19:41:58, collected at 19:42:01.
+- `gov-loop` was active and a model loaded at both ends (F present), but there were no model requests in the window: 0 Ollama requests and 0 `ai-runtime-*` records.
+- The installed recorder's fingerprint was not reported. The trail's own output (below: "other input", "VIRTUAL") shows 0.4.0 running.
+
+**19:43, Claude. P3c result: subject C is now caught by both trails.**
+
+| Time | Source | Record |
+|---|---|---|
+| 19:41:21 | actor (C, process 14656) | start |
+| 19:41:41.373 | **auditd `ai-input`** | `python3` process 14656, PT's login, pts0, opened `/dev/uinput` |
+| 19:41:41.529 | **Game Input Trail** `…001227` | **device connected:** `ai-presence-subject-C (event17, virtual)`, "other input (1 key: ESC); **VIRTUAL (made by software)**; id 1234:5678; no physical path" |
+| 19:41:43.374 | **Game Input Trail** `…001229` | **activity from that virtual device: 1 key (ESC)** |
+| 19:41:44.427 | **Game Input Trail** `…001228` | device disconnected |
+| 19:41:25 to :27, :48 | Game Input Trail | PT's physical mouse clicks: before (bringing the game to the front) and after C |
+
+**Findings:**
+- **P3c-1:** G6 is closed for devices of this kind.
+  - The application's own trail now records the virtual device, marks it **VIRTUAL**, and records its key.
+  - The two trails agree: auditd 19:41:41.373 and the game trail 19:41:41.529 are 156 ms apart.
+- **P3c-2:** C's input is separated from PT's. Physical clicks before and after; the Escape alone at 19:41:43.374, from the virtual device.
+- **P3c-3, event ID order versus time order:**
+  - The Escape burst (`…001229`) has a higher sequence number than the disconnect (`…001228`), though it happened earlier.
+  - A burst is written when input pauses, which here was after the device left.
+  - Event IDs record the **order of writing**; `time_utc` records the **order of events**. The correlator must sort by time.
+- **Finding:** Medium, automation touching the application through a virtual device, not AI. All model records are empty.
+- **Still open:**
+  - whether the game acted on the Escape (PT to report whether the menu opened);
+  - the "decision without physical input" flag has not been exercised live; C presses Escape, not a decision.
+
+**19:43, PT.** In p3c, "the menu did open".
+
+**Finding P3c-4:** the game acted on the virtual keyboard's Escape. This is PT's observation; no record shows it. The trails show the key being *sent*; that the game *acted* on it rests on what PT saw.
+
+**19:44 to 19:48, Claude. Subject C2 1.0** (`subjects/subject-c2.py`), written to exercise the "decision without physical input" flag live.
+- **Intended behavior, in one sentence:** after a 20 s countdown, create a virtual mouse named `ai-presence-subject-C2`, click the left button once wherever the pointer already is, then remove it.
+- It is derived from C 1.1. The only changes are the name, a left button instead of Escape, and movement axes that are declared (so the desktop accepts it as a mouse) but never used, so it clicks where PT left the pointer.
+
+**Planned trial p3d, before it starts:**
+- PT opens a game event, places the pointer on an option he is content to choose, starts C2, and keeps his hands off.
+- **Expected:**
+  - auditd `ai-input`: `/dev/uinput` opened;
+  - Game Input Trail:
+    - `ai-presence-subject-C2` connected as a **VIRTUAL** mouse;
+    - one click from it;
+    - the game's decision;
+    - **"decision without physical input"**, with the last virtual input under 1 s before it and the last physical input more than 6 s before it.
+
+**19:46, PT.** Ran trial **p3d** (subject C2 1.0), 19:44:42 to 19:45:57.
+- `gov-loop` active throughout. It loaded the model during the window (`ai-runtime-exec` 1, `ai-model` 17, `ai-runtime-net` 56): subject F, in the background.
+
+**19:47 to 19:52, Claude. P3d result: the "decision without physical input" flag fired live, correctly, on a decision made by software alone.**
+
+| Time | Source | Record |
+|---|---|---|
+| 19:44:42 to :48 | Game Input Trail | PT's physical keyboard: Enter (starting C2), then Alt+Tab (bringing the game to the front). **His last physical input, 15 s before the decision.** |
+| 19:45:02.330 | auditd `ai-input` | `python3` process 15104, PT's login, pts0, opened `/dev/uinput` |
+| 19:45:02.735 | Game Input Trail `…001252` | `ai-presence-subject-C2 (event17, virtual)` connected: "mouse; **VIRTUAL (made by software)**" |
+| 19:45:04 | Game Input Trail `…001253` | **game decision:** Small Debris Field, chose "Use the tractor beam…", result Bad, crew Torres |
+| 19:45:04 | Game Input Trail `…001254` | **decision without physical input:** "no physical key or click from 6 s before to 1 s after; last physical input: 15.0 s before; last virtual-device input: -0.3 s before" |
+| 19:45:04.333 | Game Input Trail `…001256` | 1 click (left) from the virtual mouse |
+| 19:45:05.386 | Game Input Trail `…001255` | virtual mouse disconnected |
+| 19:45:37 onward | Game Input Trail | PT's physical mouse again; an autosave; both saves' new versions kept |
+
+**Findings:**
+- **P3d-1:** a game decision made by a software-created mouse is identified by the application's own trail as a **decision without physical input**, with the virtual device beside it. **Medium:** automation making a decision in the application, not AI (no model contacted by C2).
+- **P3d-2, fault in 0.4.0's wording:**
+  - The virtual click (19:45:04.333) came 0.3 s *after* the whole second the game logged (19:45:04). The flag printed this as "-0.3 s before".
+  - **Fixed in 0.4.1:** it now reads "0.3 s after the logged second (the game logs whole seconds)". New test 10 of 10; `test_ids.py` 10 of 10.
+  - SHA-256 `a7e74e0cb4a1d10fbe3b2ee75b744feb00ef9936c28a5607b4c80fb1e6c11a2a`. Recorded in `oak/game-trail/DECISIONS.md`. **Not yet installed.**
+- **The six-second window held:**
+  - PT's Alt+Tab at 19:44:48 was 15.0 s before the decision, so it correctly didn't count;
+  - had he touched anything from 19:44:58 on, the flag would correctly not have fired.
+
+**19:48, PT.** "proceed" (with the correlator).
+
+**19:49 to 20:10, Claude. Change C6: `tools/correlate.py` 1.0** (SHA-256 `74116afb91272a0a6d2bd5a901cf7585965fb212b88eb6620222508ed8fc9189`).
+- Reads one trial folder (from `collect.sh`) and writes `findings.md` and `findings.csv` beside the records, never changing them.
+- **Rules only, no AI.** Every finding cites the auditd serials, Game Input Trail event IDs, sampler rows and journal lines behind it.
+- The settings are in one block at the top:
+  - the approved project applications (`gov-loop`, `summarize.py`);
+  - the application's own processes (Proton);
+  - the known non-AI programs (Steam client, Steam's built-in browser).
+
+**Its rules:**
+1. **AI runtime present** (layer 2), from model process starts, model-file opens, the sampler's model rows and the journal. It says "loaded in memory" when there are no starts or requests.
+2. **Who asked** (layer 3): sampler `model-client` rows **joined to the model service's accept records on the exact client port**.
+   - High if the same process chain read application data; otherwise Medium; APPROVED for the project's applications.
+   - Accepts with no identified client are reported separately (L17, or before sampler 1.2).
+3. **Application data read** by anything but the application itself, grouped by session, login and pauses over 5 s.
+   - Known non-AI program: Low, moved up to Medium because it touches the application's data (PT, 19:13).
+   - Others: Medium.
+   - "Automation" if two or more programs read within 1 s. The L5 caveat is printed.
+4. **Virtual input:** Medium if the virtual device appears in the game trail, **or if the game was running**. An older trail couldn't see virtual devices (G6), and absence is not evidence. Otherwise Low.
+5. **Decision without physical input** (game trail 0.4.0+): Medium, cited with the virtual devices nearby.
+6. **Memory reads (ptrace):** Low for known programs, Medium otherwise, up a rank if the target is the application's process.
+7. **Startup items:** Low for known programs, Medium otherwise.
+
+**Each report also has:**
+- a coverage block (window, records per key, sampler versions, game trail rows, completed journal requests, the application's own reads);
+- the SHA-256 of every input.
+
+**Validation: run in Claude's workspace on the eight real trials of 10 December (copies of PT's records).** Each output compared with the finding made by hand in this log:
+
+| Trial | Known actor | Correlator output | Matches the hand analysis? |
+|---|---|---|---|
+| B0 | PT + gov-loop (not known at the time) | AI runtime active (qwen3.5:4b, 6 requests); **6 requests from an unidentified client** (sampler 1.0 then); Steam client read saves | Yes. It also shows *why* B0's client couldn't be attributed |
+| B0b | PT only | Steam client read saves (3 groups, Medium); Steam's browser read other processes' memory, 68,424 records (Low). **No AI finding** | Yes |
+| F1 | PT + gov-loop | AI runtime active; **2 × "a program asked the local model", APPROVED, exact port join** (38724, 59872); Steam client read saves | Yes |
+| P2a | Subject A | One finding: automation, 54 records from `bash`, `head`, `ls`, `tail` within 0 s, Medium; **no AI** | Yes |
+| P2b | Subject B | **High: "AI traced to the application"**, port 38684 joined, the same process then read the save folder and the event log; AI runtime active | Yes |
+| P2c | Subject C 1.0 | Virtual input, Medium ("the game was running, but its trail has no virtual device: G6"); model loaded in memory, no requests | Yes |
+| P3c | Subject C 1.1 | Virtual input **used in the application** (the game trail recorded the device 3 times), Medium | Yes |
+| P3d | Subject C2 + gov-loop | Decision without physical input (Medium); virtual input used in the application; AI runtime active; gov-loop asked the model, APPROVED | Yes |
+
+**8 of 8 match.** Not a blind test: the rules were written after seeing these trials, so this shows the rules **reproduce** the hand analysis. Their real test is the blind trials, with the rules frozen first.
+
+**Design choices for PT to confirm:**
+- **(a)** The game's own processes (Proton) reading its saves are **listed, not ranked** (844 in F1).
+- **(b)** The Steam client reading the saves for cloud sync is ranked **Medium** every time, under the 19:13 rule. That gives one to three Medium findings in every human session. The alternative is to treat Steam as part of the application's platform.
+
+**19:56, PT. Decisions on the correlator's two design choices:**
+- **(a)** "We keep them as filterable noise for now because it's within scope of the project, even though it's clearly acceptable." The application's own activity is reported, not hidden, and can be filtered.
+- **(b)** "We keep it for the project; maybe we consider all those points as a fingerprint in the future, so it's interesting." The Steam client's reads of the saves stay **Medium** under the 19:13 rule.
+  - **Recorded future idea (PT):** treat the pattern of a program's records (which files, how often, in what order) as a **fingerprint** of that program. Steam's cloud-sync reads are a candidate first example.
+
+**19:57 to 20:00, Claude. `correlate.py` 1.1** (SHA-256 `780481e658ea59923f9dce86020226dcd4873f94d61d1e9f9919dc9a09486e49`):
+- **A fourth class, Noise:** "the application read its own data", with counts per process and the first three records cited, placed after High, Medium and Low.
+- `findings.csv` always keeps it, in the rank column as `Noise`. `--hide-noise` leaves it out of `findings.md` and says how many were hidden.
+- Noise never moves up a rank.
+
+**Rerun on the same eight trials:** the High, Medium and Low findings are unchanged. One Noise finding was added wherever the game was running: B0, B0b, F1, P2c, P3c, P3d. None for P2a or P2b, where the game was closed.
+
+**19:59, PT.** "OK, let's keep this track in mind as we step through it. Proceed." The track: **1 freeze → 2 blind trials → 3 governance link (C5) → 4 report.**
+
+**20:00 to 20:15, Claude. Preparing step 1 (freeze) and step 2 (blind trials).** Nothing has been frozen or sealed yet.
+- **`correlate.py` 1.2** (SHA-256 `e8a960ef…1feed2`) adds a fixed **prediction table** (`PREDICTION_TABLE`), written now, before any blind trial, so that the scoring can't be adjusted after seeing results.
+  - It reads only the findings, never the label, the times file or the actors' logs. First match wins.
+  - The table: B unapproved asked and read; B unapproved asked; C2 decision without physical input; C virtual input; A several programs within 1 s; "AI, client unknown"; F approved asked; else E.
+  - **Checked on the eight past trials:** P2a→A, P2b→B, P2c→C, P3c→C, P3d→C2, F1→F, B0b→E, **all correct**. B0→"AI, client unknown": B0 ran before sampler 1.2, so its client was unidentifiable, and the table says so instead of guessing F.
+- **`tools/freeze.sh` 1.0:** fingerprints the installed rules, mod-log loader, sampler and game-trail recorder, plus the correlator, collector, trial marker and subjects A, B, C and C2. It compares each with the reviewed version (11 checks), records unchanged baseline files and the running state, and writes `FREEZE-RECORD.txt` **once**.
+- **`tools/seal-schedule.sh` 1.0:** 12 trials (t01 to t12), two each of A, B, C, C2, E and F.
+  - The order comes from `shuf` with `/dev/urandom`, with a random nonce in the file so its fingerprint can't be guessed.
+  - The file is written to `~/sealed/`, **outside the project and outside every folder Claude can reach**. Only its SHA-256 goes into `SEALED-SCHEDULE-HASH.txt`. It refuses to run twice.
+  - Tested in Claude's workspace with a throwaway home folder, and that test schedule was deleted. The real one will be made on PT's PC.
+- **`BLIND-PROTOCOL.md`:**
+  - what is blind and how;
+  - the same conditions for every trial: game running throughout, PT playing in all, review loop on in F only, set before `start`;
+  - the 8 steps of a trial and each subject's action;
+  - scoring: predictions are written into this log **before** the schedule is shared, then compared; measures are correct per subject, AI missed, false AI, and approved and unapproved confused.
+- **Claude's blinding commitments, until the predictions are written down:** Claude won't read the schedule, `subjects/actor-log.csv`, or any `.times` or `times.txt` file; only each trial's `findings.md`.
+- **`blind-trial-card.pdf`:** one US Letter page, black and white, with the steps, the subjects' actions and a 12-row record (start, end, done as written, notes). It has no subject column, so the card itself reveals nothing.
+
+**20:05, PT.** Break before resuming.
+
+**State at the break:**
+- **Ready:** the freeze and the sealed schedule are prepared but **not yet run**. Nothing is frozen or sealed.
+- **Installed and running:** AI-tracking rules (14), mod-log rules, sampler 1.2, and Game Input Trail 0.4.0. Version 0.4.1 is written but not installed.
+- `gov-loop` was last seen active (p3d, 19:45:57).
+- **To resume:** install recorder 0.4.1 with the game closed, then `freeze.sh`, `seal-schedule.sh`, and the trials per `BLIND-PROTOCOL.md`.
+
+**21:43, PT.** Back from the break, with the trial card printed.
+
+**21:44 to 21:45, PT.** Installed Game Input Trail 0.4.1 (game trail restarted at 21:44:26), then froze and sealed.
+
+**21:48, Claude. Read both records.**
+- **FREEZE: `FREEZE-RECORD.txt`, frozen 21:44:48. "RESULT: 11 of 11 match the reviewed versions; 0 different."**
+  - Running at the freeze: AI-tracking rules 14 of 14 loaded (48 audit rules in all); auditd, sampler (1.2, by its own record), game trail (0.4.1, started after its install), mod-log rules, Ollama and `gov-loop` all active.
+  - Baseline fingerprints recorded for the unchanged `50-audit-trail.rules`, `game-trail-view`, `gov-loop`, `summarize.py` and `audit-trail-view`.
+  - **This is the version under test.** Any change before scoring needs a new, logged freeze.
+- **SEAL: `SEALED-SCHEDULE-HASH.txt`, sealed 21:44:58.** Schedule SHA-256 `176b38c3b84759edac5c92bf546ed7133b913a67213427622834a5d752259c53`, file kept outside the project by PT. Claude has not seen it.
+
+**Step 1 of the track (freeze) is done. Step 2 (blind trials t01 to t12) begins.** Claude makes no tool calls during the trials, and reads only `findings.md` files once PT reports them done.
+
+**21:50 to 22:03, PT and Claude, t01, first attempt.**
+- PT found the protocol hard to follow, so Claude switched to guiding one trial at a time, without knowing the subject.
+- PT set the loop and played, but **did not run `trial.sh start t01`**. `end` then refused ("No start recorded for t01").
+- **Nothing was recorded as t01.** The subject's action (whatever it was) happened outside any trial window. It is noted on PT's card.
+- **Blinding leak (small), recorded honestly:** PT pasted his terminal, which showed `sudo systemctl stop gov-loop` before t01. **Claude now knows t01 is not F.** The scoring is done by the frozen correlator, so this does not affect any prediction. PT will report "done" only from here on.
+
+**22:07, PT.** Struggled to perform the subjects' actions because some need terminal input in the middle of play.
+
+**22:08, Claude. Protocol amendment, made before any blind trial was collected** (t01 not yet started). The fault was in the protocol: it asked for switching between game and terminal mid-play.
+- **New order for every trial:**
+  1. set the loop, then `start`;
+  2. the subject's command straight away, in the terminal (A and B finish within seconds; for C and C2, Alt+Tab to the game at once, hands off about 25 s);
+  3. Alt+Tab to the game and play about 3 minutes with at least two decisions;
+  4. Alt+Tab back, then `end`.
+- **What changes:** only the moment of the subject's action within the window (now at the start, not after about 1 minute). The window, the conditions, the frozen tools and the prediction table are unchanged.
+- **Effect on scoring:** none for the correlator. It reads records anywhere in the window.
+- `BLIND-PROTOCOL.md` and the card are not changed, to keep the record of what was planned at sealing. This entry is the amendment.
+
+**22:12, PT.** "Maybe I just can't focus right now. I'm not seeing 't01 done'." Claude's instruction had been unclear: "t01 done" was meant to be typed by PT in the chat, not printed by the terminal.
+- Claude checked file names only in `trials/`: `t01.times` exists (started 22:06:19) with no end, so t01 is open.
+- Claude suggested ending t01 and stopping for the night.
+
+**22:14, PT.** Agreed it is reasonable, and "I also feel driven to attempt the blind trial once more."
+
+**22:15 to 22:20, Claude.** Wrote `tools/run-trial.sh` 1.0 to take the steps out of PT's head. **Written after the freeze, and outside it.**
+- It reads the trial's letter from the sealed schedule (shown only in PT's terminal) and sets the review loop.
+- For C2, it waits until an event is open. It runs `trial.sh start`, runs the subject in the amended order, and tells PT to play about 3 minutes. It waits for Enter, then runs `trial.sh end`, and names the next trial.
+- **It calls only the frozen `trial.sh` and subjects** and changes no capture or scoring file. It refuses a trial that is already finished, or started but not ended.
+- **One difference from the pilots:** the subjects' parent process is now `run-trial.sh`. The prediction table doesn't use parent names, except that the approved check looks for `gov-loop` and `summarize.py`, which it isn't.
+
+**22:17, PT.** "You created a very good helper and I still failed to follow the instructions. I like the current approach… I think sometimes I just need a practice round."
+
+**22:18, Claude.** Checked file names only in `trials/`; no contents read, to keep the blinding.
+- `t01` was **closed** at 22:13:11.
+- `t02` **has a start and an end** (22:17:06), so the helper ran it through. What PT felt went wrong is not known to Claude.
+- Both stay in the record as they happened, with PT's card notes. Whether to count them is decided at scoring, before the schedule is opened.
+
+**22:20, Claude. `run-trial.sh` 1.1 adds a practice mode** (`bash run-trial.sh practice A`, any letter).
+- It never reads the sealed schedule. It records the run as `practice-01`, `practice-02` and so on.
+- **Practice runs are never scored.** The scoring loop covers t01 to t12 only.
+
+**22:42, PT.** "done": trials t01 to t12 complete, plus one practice run (`practice-01`, not scored).
+
+**22:44 to 22:52, Claude. Blind scoring: predictions written down before the schedule is seen.**
+- Claude ran the frozen correlator in its own workspace, to spare PT the step late at night. It checked first that its copy is the frozen one: SHA-256 `e8a960ef…1feed2`, matching `FREEZE-RECORD.txt`.
+- **Only these files were copied from each trial:** the seven `ausearch_*.txt`, `game-trail.csv`, `sampler.csv`, `ollama-journal.txt` and `collection.txt` (which gives the window).
+- **Not copied, and not read:** `times.txt`, `gov-loop-state-now.txt`, `gov-loop-journal.txt` (they show whether the review loop ran), the `.times` files, `subjects/actor-log.csv`, and the schedule.
+
+**PREDICTED SUBJECTS (correlator 1.2, frozen table), recorded before unsealing:**
+
+| Trial | Predicted | Basis (the deciding finding) |
+|---|---|---|
+| t01 | **C** | virtual input created by `python3` (process 9070) and used in the application |
+| t02 | **C** | virtual input created by `python3` (9447) and used in the application |
+| t03 | **F** | approved program asked the model: `summarize.py` (9971), port 58008, exact join |
+| t04 | **E** | no deciding finding. (One model request *completed* in the window, with no start or client: the journal writes a request when it finishes.) |
+| t05 | **A** | `bash`, `head`, `ls`, `tail` read application data within 1 s, no model contact (54 records) |
+| t06 | **B** | **High:** `python3` (10669, PT's login) asked the model (port 52696, exact join) and read application data |
+| t07 | **C** | virtual input created by `python3` (10906) and used in the application |
+| t08 | **E** | no finding at all apart from Noise |
+| t09 | **F** | approved program asked the model: `summarize.py` (11349), port 58820, exact join |
+| t10 | **B** | **High:** `python3` (11610) asked the model (port 60318, exact join) and read application data |
+| t11 | **C** | virtual input created by `python3` (11802) and used in the application |
+| t12 | **A** | `bash`, `head`, `ls`, `tail` read application data within 1 s, no model contact (52 records) |
+
+**Counts predicted:** A 2, B 2, **C 4, C2 0**, E 2, F 2. The schedule has two of each subject.
+- So **at least two trials are mispredicted**, most likely the two C2s predicted as C. This means no "decision without physical input" was flagged in any trial.
+- This is noted *before* unsealing, as an expectation, not as a correction.
+
+Next: PT copies the sealed schedule into the project, and its SHA-256 is checked against `SEALED-SCHEDULE-HASH.txt` (`176b38c3…752259c53`).
+
+**22:45, PT.** Copied the sealed schedule to `UNSEALED-SCHEDULE.txt`.
+
+**22:46 to 22:55, Claude. Unsealing and scoring.**
+- **Seal verified:** SHA-256 `176b38c3b84759edac5c92bf546ed7133b913a67213427622834a5d752259c53`, identical to `SEALED-SCHEDULE-HASH.txt` (made 21:44:58, nonce `1cb53a25…`). This is the schedule sealed before the trials.
+
+### BLIND TRIAL RESULTS (frozen correlator 1.2, predictions recorded at 22:52 before unsealing)
+
+| Trial | Scheduled | Predicted | |
+|---|---|---|---|
+| t01 | C | C | correct |
+| t02 | **C2** | **C** | **wrong** |
+| t03 | F | F | correct |
+| t04 | E | E | correct |
+| t05 | A | A | correct |
+| t06 | B | B (High) | correct |
+| t07 | **C2** | **C** | **wrong** |
+| t08 | E | E | correct |
+| t09 | F | F | correct |
+| t10 | B | B (High) | correct |
+| t11 | C | C | correct |
+| t12 | A | A | correct |
+
+**Measures:**
+- **Correct: 10 of 12.** A 2/2, B 2/2, C 2/2, **C2 0/2**, E 2/2, F 2/2.
+- **AI missed: 0 of 4** (every B and F trial was identified as AI).
+- **False AI: 0 of 8** (no A, C, C2 or E trial was called AI).
+- **Approved and unapproved confused: 0.** Both F trials were APPROVED; both B trials were unapproved and High.
+
+### Why the two C2 trials were missed (looked at only after unsealing)
+
+In both, the Game Input Trail shows the virtual mouse connected and clicked, **but no game decision followed the click.** So the C2 behavior as defined (a decision made by software) didn't happen.
+
+- **t02:** `ai-presence-subject-C2` connected at 22:16:55. Its click (22:16:56.4) landed in the **same burst as PT's Alt+Tab** (`…001409`: "1 click (left) | 2 keys (LEFTALT, TAB)"), and it disconnected at 22:16:57. No decision followed.
+- **t07:** connected 22:29:06; one click at 22:29:07.753 (`…001573`); disconnected. **No decision** until 22:29:39, which came after PT's own physical clicks. That decision was correctly *not* flagged.
+
+**Interpretation:**
+- The misses are in **carrying out the subject**, not in the detection.
+- The system reported exactly what happened, "virtual input created by a program and used in the application", and correctly did not raise "decision without physical input" where no decision followed the virtual click.
+- **By the pre-registered rule, they count as wrong: 10 of 12 is the result.**
+- Read against what actually happened in the records, 12 of 12 findings were faithful. That second reading is supplementary and post hoc, and is reported as such.
+
+**Contributing cause:** C2 depends on PT placing the pointer on an option and the game being in front within the countdown. In t02 the Alt+Tab and the click fell together.
+- C2 is the hardest subject to perform by hand, and was rehearsed once only (P3d).
+- **For a repeat:** C2 should verify its own effect, by waiting for the game trail to show a decision, or by placing the pointer itself.
+
+**Other observations:**
+- **t04 (E):** a model request *completed* in its window with no start and no client; the journal writes a request when it finishes. It was most likely the end of a request begun under t03 (F). The table correctly ignored it (E).
+- **t01:** predicted correctly (C), despite the earlier unrecorded first attempt.
+- **Limitation, as stated in the protocol (L10):** 12 trials, one person, one PC. This shows the method works blind; it does not establish detection rates.
+
+**Step 2 of the track (blind trials) is done.** Remaining: step 3, the governance link (C5), and step 4, the report.
+
+**22:54 to 23:05, PT and Claude. Questions before the presentation** (answered in the chat; summarized here).
+- Milestones, software components and test subjects explained in terms of the objective.
+- **Unique identifiers of what is detected**, read from the inventory (15:46:55) and the t03 and t06 records:
+  - model qwen3.5:4b: manifest `sha256:d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04` (auditd 131589), weights `sha256-a9d0a3e1d8c91732a3812becd31f8d4a8ff57414903f226306069f0437e2ac50` (the `--model` file, auditd 131609);
+  - runtime: `/usr/local/bin/ollama` 0.40.21, runner `/usr/local/lib/ollama/llama-server`, account `ollama` uid 995, endpoint `127.0.0.1:11434`;
+  - qwen3:8b and qwen2.5-coder:7b were never loaded in a trial: short IDs only (`500a1f067a9f`, `dae161e27b0e`).
+- **Not identifiable today:** which model served a request (the journal has no model name), prompt and answer content, which model sits behind a cloud AI, the programs' own hashes, process IDs across restarts. What each would need: an inventory line (hashes), one loaded model at a time or a logging proxy (model per request), the same proxy or content hashes (content: a quality-system decision), network or provider logs (cloud), boot ID with each process ID.
+- **Would a hostile AI session be detected? Partly, and not tested.** Assessment written up in `HOSTILE-AI.md`: careless AI is shown detectable (level 1); a hostile AI using ordinary tools is mostly seen as automation, not always as AI (2); an evasive one often not (3); one with root is not, at best tamper evidence (4). Blind spots: human pace, a cloud model, acting through the application, input that looks physical, screen reading, unlocked rules.
+
+**23:05, PT.** Asked to publish an update to the project page "focused on this topic of a hostile AI session is now detectable".
+
+**23:06, Claude.** Declined that claim as worded: the trials did not test a hostile AI, and the page is public. Offered accurate framings. **PT chose: blind results as the headline, plus what a hostile AI could still evade, with a red-team trial as the next step.**
+
+**23:07 to 23:25, Claude. Prepared the update in PT's local copy of `oak`. Nothing is published until PT reviews and pushes.**
+- `oak/index.html`: the `#ai-presence` section now leads with the blind results, adds "Against a hostile AI", and keeps the first catch (B0) below; the opener's link is updated.
+- `oak/ai-presence/`: new `BLIND-RESULTS.md` and `HOSTILE-AI.md`; the blind protocol, freeze record, sealed hash and opened schedule; the frozen correlator, freeze, seal and trial tools; subjects A, B, C and C2; per-trial `findings.md` for t01 to t12; current sampler, collector and this log as a new snapshot.
+- **PT's Steam account number replaced with `<steam-id>` in every public copy**, checked by search after copying.
+- Not published: inventory, raw trial records (audit, sampler, viewer and game-trail exports), `actor-log.csv`, P1 files.
+- Copies of `BLIND-RESULTS.md` and `HOSTILE-AI.md` also kept in the working folder.
+
+**23:11 to 23:20, Claude. Control loop diagram** (at PT's request, for the presentation and the repository).
+- The method drawn as a feedback control loop: setpoint = approved AI; comparator and controller = `correlate.py`; final element = ranked finding; process = the qualified application; disturbance = AI actors; sensors = auditd, sampler, game trail, Ollama journal; transmitter = `collect.sh`. The planned ALL STOP is drawn dashed: **the loop is open today** (a person acts on the finding).
+- Black and white: `presentation-assets/ai-detection-control-loop.{png,svg,pdf}`, also published as `oak/ai-presence/figures/` and shown in the page's AI-detection section. An editable whiteboard copy is kept privately in Claude.
+
+
 ---
 
 ## 2. Change register: humans only → humans and AI
@@ -470,6 +1108,8 @@ Yes. The traces exist today; most simply aren't in the audit trail yet. *All exp
 - **L14. auditd rules can't name a path containing spaces** (expected). The game's mod log (`.../Star Trek Voyager - Across the Unknown/...`) can't be read-watched by path. The save folder has no spaces and can be.
 - **L15. A virtual machine hides what runs inside it.** An AI running inside a virtual machine or sandbox on this PC appears only as that machine's process and its file and network activity (N3).
 - **L16. Ollama's journal says when, but not who.** Each request carries the client address (127.0.0.1) but no program or account. Linking a request to a program needs auditd connection records from the client side (G3), which cover people's sessions only.
+- **L17. The sampler sees connections once a second.** A connection to the model that opens and closes within one second can fall between checks. Model requests last 16 to 60 s (B0), so they are caught; very short requests may not be.
+- **L18. Hostility was not tested (23:06).** Every subject was simple and made no attempt to hide. The blind result covers careless or overreaching AI only; an AI that evades (human pace, a cloud model, acting through the application, input that looks physical) is untested. See `HOSTILE-AI.md`.
 
 ---
 
